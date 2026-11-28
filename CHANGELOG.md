@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Fixed
+
+- The hook `references` read each mention of `modules/tool/home/tool.sh`
+  as a mention of `home/tool.sh`, after `git mv home/tool.sh modules/tool/home/tool.sh`,
+  since a slash may stand before a name. Now a name that ends a longer path
+  of the index is a mention of that other file; a longer path that the index
+  does not hold, as `dotfiles/home/tool.sh`, still names the old one.
+
 ## [1.1.3] - 2026-11-01
 
 ### Fixed

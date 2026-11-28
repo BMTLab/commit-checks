@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Final, TextIO
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from collections.abc import Set as AbstractSet
 
 # region Constants
 
@@ -100,6 +101,14 @@ NAME_AFTER: Final = "([^[:alnum:]_-]|$)"
 # A path that took an extension, as bin/tool became bin/tool.sh, lives on in the new path:
 # no dot may follow the old one, or each mention of the new file would count.
 NAME_AFTER_WITHOUT_DOT: Final = "([^[:alnum:]_.-]|$)"
+# A character of a path as a text writes it: where one stands before a slash before the name,
+# the name ends a longer path, which is no reference when the index holds it,
+# as modules/m/home/tool.sh after a move of home/tool.sh.
+PATH_CHARACTER: Final = re.compile(r"[A-Za-z0-9_./~+-]")
+# The same bounds as NAME_BEFORE and NAME_AFTER, for a check of a line in Python.
+PYTHON_NAME_BEFORE: Final = r"(?<![A-Za-z0-9_.-])"
+PYTHON_NAME_AFTER: Final = r"(?![A-Za-z0-9_-])"
+PYTHON_NAME_AFTER_WITHOUT_DOT: Final = r"(?![A-Za-z0-9_.-])"
 # The characters that the extended regular expressions of git grep take as special.
 ERE_SPECIAL_PATTERN: Final = re.compile(r"([.\[\]()*+?{}|^$\\])")
 
@@ -726,8 +735,75 @@ def names_of(move: Move, indexed_names: set[str], *, has_extension: bool) -> lis
     return names
 
 
+def ends_an_indexed_path(
+    text: str, start: int, name: str, indexed_paths: AbstractSet[str]
+) -> bool:
+    """Tell whether a name in a line ends a longer path that the index holds.
+
+    Parameters
+    ----------
+    text
+        The line.
+    start
+        Where the name starts in the line.
+    name
+        The old path, or its file name.
+    indexed_paths
+        The paths that the index holds after the commit.
+
+    Returns
+    -------
+    bool
+        True where a slash stands before the name, and the path that it ends,
+        without a leading ./, is a path of the index.
+    """
+    if start == 0 or text[start - 1] != "/":
+        return False
+
+    head = start - 1
+    while head > 0 and PATH_CHARACTER.fullmatch(text[head - 1]):
+        head -= 1
+
+    return text[head : start + len(name)].removeprefix("./") in indexed_paths
+
+
+def names_it_alone(
+    text: str, name: str, indexed_paths: AbstractSet[str], *, is_dot_after: bool
+) -> bool:
+    """Tell whether a line names a path or a name, and not only as the end of an indexed path.
+
+    Parameters
+    ----------
+    text
+        A line that git grep found.
+    name
+        The old path, or its file name.
+    indexed_paths
+        The paths that the index holds after the commit.
+    is_dot_after
+        Whether a dot may follow the name, as ere_pattern takes it.
+
+    Returns
+    -------
+    bool
+        True when one place of the name in the line is no end of a path of the index.
+    """
+    after = PYTHON_NAME_AFTER if is_dot_after else PYTHON_NAME_AFTER_WITHOUT_DOT
+    pattern = re.compile(f"{PYTHON_NAME_BEFORE}{re.escape(name)}{after}")
+
+    return any(
+        not ends_an_indexed_path(text, match.start(), name, indexed_paths)
+        for match in pattern.finditer(text)
+    )
+
+
 def references_to(
-    name: str, move: Move, excludes: Sequence[str], *, is_dot_after: bool = True
+    name: str,
+    move: Move,
+    excludes: Sequence[str],
+    indexed_paths: AbstractSet[str],
+    *,
+    is_dot_after: bool = True,
 ) -> list[str]:
     """Find the lines of the index that name a path or a name.
 
@@ -739,6 +815,9 @@ def references_to(
         The move it belongs to, for the finding.
     excludes
         The globs of the files that may name it.
+    indexed_paths
+        The paths that the index holds after the commit: a longer path among them
+        that ends with the name is another file, not a reference to it.
     is_dot_after
         Whether a dot may follow the name, as ere_pattern takes it.
 
@@ -759,7 +838,11 @@ def references_to(
     for match in output.decode("utf-8", errors="surrogateescape").split("\n"):
         if not match:
             continue
-        path, number, _ = match.split("\0", 2)
+        path, number, text = match.split("\0", 2)
+
+        if not names_it_alone(text, name, indexed_paths, is_dot_after=is_dot_after):
+            continue
+
         findings.append(f"{path}:{number}: names {name}, which this commit {move.what_happens()}")
 
     return findings
@@ -793,7 +876,10 @@ def check_references(excludes: Sequence[str]) -> list[str]:
         has_extension = took_extension(move, indexed_paths)
         for name in names_of(move, indexed_names, has_extension=has_extension):
             globs = [*REFERENCE_EXCLUDES, *excludes]
-            for finding in references_to(name, move, globs, is_dot_after=not has_extension):
+            findings_of_name = references_to(
+                name, move, globs, indexed_paths, is_dot_after=not has_extension
+            )
+            for finding in findings_of_name:
                 place = (finding.split(": ", 1)[0], move.old)
                 if place not in seen:
                     seen.add(place)

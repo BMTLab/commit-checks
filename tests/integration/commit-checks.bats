@@ -451,6 +451,36 @@ bats_test_function --description 'a carriage return inside a line leaves the lin
   ((status == 0))
 }
 
+@test "a new path that ends with the old one is no reference to it" {
+  # Arrange: a move of home/tool.sh into the home of a module, which the README names.
+  commit_files 'home/tool.sh' 'Tool.' 'README.md' 'Run home/tool.sh.'
+  mkdir -p -- modules/tool/home
+  git mv -- home/tool.sh modules/tool/home/tool.sh
+  printf '%s\n' 'Run modules/tool/home/tool.sh.' >README.md
+  git add -- README.md
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a longer path that the index does not hold still names the old one" {
+  # Arrange: the old path, seen from the folder above the repository.
+  commit_files 'home/tool.sh' 'Tool.' 'README.md' 'Run dotfiles/home/tool.sh.'
+  mkdir -p -- modules/tool/home
+  git mv -- home/tool.sh modules/tool/home/tool.sh
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'README.md:1: names home/tool.sh, which this commit renames to modules/tool/home/tool.sh' ]]
+}
+
 @test "a file that takes an extension keeps its name, and its new path is no reference to the old one" {
   # Arrange
   commit_files 'bin/tool' 'Tool.' 'README.md' 'Run tool, or edit bin/tool.sh.'
