@@ -42,7 +42,7 @@ A repository takes the hooks in its `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/BMTLab/commit-checks
-    rev: v1.1.3
+    rev: v1.1.4
     hooks:
       - id: trailers
       - id: line-length
