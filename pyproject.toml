@@ -9,7 +9,9 @@
 # mypy runs in its strictest mode.
 
 # The tools of make check and of the git hooks, which uv.lock pins;
-# bats comes from the system, since PyPI has no package of it.
+# bats comes from the system, since PyPI has no package of it,
+# and rumdl from PATH, so that each tool of the maintainer lints its Markdown
+# with the same rumdl; CI installs it at a pinned version.
 # There is no [project] table, since there is no package to build or install.
 [dependency-groups]
 dev = [
@@ -18,7 +20,6 @@ dev = [
   "mypy>=2.4.0",
   "pre-commit>=4.7.0",
   "pytest>=9.1.1",
-  "rumdl>=0.3.0",
   "ruff>=0.17.2",
   "shellcheck-py>=0.11.0.1",
   "shfmt-py>=4.2.0",

@@ -144,8 +144,9 @@ under `BATS_TEST_TMPDIR`, with a git config of their own.
 `make check` runs them twice: with the `python3` of the machine,
 and through `make test-floor` with Python 3.10, which uv brings,
 since a hook runs under the `python3` of each machine that commits.
-uv also brings ruff, mypy, ShellCheck, shfmt, rumdl, pre-commit,
-actionlint and zizmor, at the versions of `uv.lock`; bats comes from the system.
+uv also brings ruff, mypy, ShellCheck, shfmt, pre-commit,
+actionlint and zizmor, at the versions of `uv.lock`;
+bats and [rumdl](https://rumdl.dev) come from PATH.
 CI runs `make check` on GitHub for each push and pull request.
 
 ## License

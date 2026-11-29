@@ -12,14 +12,14 @@ INSTALL_DIR ?= $(HOME)/.local/bin
 INSTALL_NAME ?= commit-checks
 
 # The tools come from the group dev of pyproject.toml, at the versions of uv.lock;
-# bats alone comes from PATH.
+# bats and rumdl come from PATH.
 # --quiet hides the note of uv that a repository without a package has no requires-python.
 UV ?= uv
 RUFF ?= $(UV) run --locked --quiet ruff
 MYPY ?= $(UV) run --locked --quiet mypy
 SHELLCHECK ?= $(UV) run --locked --quiet shellcheck
 SHFMT ?= $(UV) run --locked --quiet shfmt
-RUMDL ?= $(UV) run --locked --quiet rumdl
+RUMDL ?= rumdl
 PYTEST ?= $(UV) run --locked --quiet pytest
 ACTIONLINT ?= $(UV) run --locked --quiet actionlint
 ZIZMOR ?= $(UV) run --locked --quiet zizmor

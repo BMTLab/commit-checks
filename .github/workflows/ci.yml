@@ -4,8 +4,9 @@
 # and the bats tests under the python3 of the runner and under Python 3.10.
 # It runs on pushes and pull requests to main, on version tags,
 # once a week (so a drifting runner image shows up without a push), and by hand.
-# uv brings Python and every tool of make check at the versions of uv.lock;
-# bats, which PyPI does not have, comes from the commit of its pinned tag.
+# uv brings Python and the tools of make check at the versions of uv.lock;
+# bats, which PyPI does not have, comes from the commit of its pinned tag,
+# and rumdl, which make check takes from PATH, from its own action at a pinned version.
 # Every action is pinned to a commit, with its version in a comment;
 # Dependabot moves both together.
 
@@ -69,6 +70,14 @@ jobs:
           fi
           "${RUNNER_TEMP}/bats-core/install.sh" "${RUNNER_TEMP}/bats"
           printf '%s\n' "${RUNNER_TEMP}/bats/bin" >>"${GITHUB_PATH}"
+
+      # The action checks the binary that it downloads against the digest
+      # that the release publishes, and puts it on PATH for make.
+      - name: Install rumdl
+        uses: rvben/rumdl@37b8ddd977f5915c83282dceb78e19ac2b2f4308 # v0.3.9
+        with:
+          version: 0.3.9
+          install-only: true
 
       - name: make check
         run: make check
