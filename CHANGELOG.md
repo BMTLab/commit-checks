@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning][semver].
 
 ### Fixed
 
+- `commit-checks references --exclude=` with an empty glob,
+  as from an unset variable, left every file out of the search,
+  so the hook passed each commit. Now an option with an empty value
+  ends with `CC_ERR_USAGE` (10).
 - The hook `references` read `"${ROOT}/modules/tool/home/tool.sh"`
   as a mention of `home/tool.sh`, after `git mv home/tool.sh modules/tool/home/tool.sh`,
   since only the whole path before the name could be a path of the index.

@@ -1236,7 +1236,7 @@ def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int
     Raises
     ------
     UsageError
-        When the option is unknown or has no value.
+        When the option is unknown, or has no value or an empty one.
     """
     option, has_equals_sign, value = arguments[position].partition("=")
 
@@ -1245,13 +1245,17 @@ def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int
 
         raise UsageError(message)
 
-    if has_equals_sign:
-        return option, value, position + 1
+    next_position = position + 1
+    if not has_equals_sign and next_position < len(arguments):
+        value = arguments[next_position]
+        next_position += 1
 
-    if position + 1 == len(arguments):
+    # An empty value, as from an unset variable, is a slip of the caller:
+    # git reads an empty glob of --exclude as every file, which turned the check off.
+    if not value:
         raise UsageError(REFERENCE_OPTIONS[option])
 
-    return option, arguments[position + 1], position + 2
+    return option, value, next_position
 
 
 def parse_variable(argument: str) -> FolderVariable:

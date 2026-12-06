@@ -751,6 +751,11 @@ bats_test_function --description 'line-length without a file ends with CC_ERR_US
   -- a_wrong_command_line_ends_with_usage 'line-length takes one file' line-length
 bats_test_function --description '--exclude without a glob ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' references --exclude
+# Regression: an empty --exclude left every file out of the search, and the hook passed.
+bats_test_function --description '--exclude with an empty glob ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' references --exclude=
+bats_test_function --description '--exclude with an empty glob after a space ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' references --exclude ''
 bats_test_function --description '--variable without a value ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage '--variable needs NAME=GLOB' references --variable
 bats_test_function --description '--variable without a glob ends with CC_ERR_USAGE' \
