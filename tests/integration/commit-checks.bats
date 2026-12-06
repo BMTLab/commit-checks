@@ -481,6 +481,39 @@ bats_test_function --description 'a carriage return inside a line leaves the lin
   [[ "${output}" == 'README.md:1: names home/tool.sh, which this commit renames to modules/tool/home/tool.sh' ]]
 }
 
+# Regression: a move into a module failed at "${DOTFILES_ROOT}/modules/NAME/scripts/x.py".
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "a new path after a variable of the root is no reference to the old one" {
+  # Arrange: a move of scripts/x.py into a module, which a test names from the root.
+  commit_files 'scripts/x.py' 'X.' 'tests/x.bats' 'run "${ROOT}/scripts/x.py"'
+  mkdir -p -- modules/m/scripts
+  git mv -- scripts/x.py modules/m/scripts/x.py
+  printf '%s\n' 'run "${ROOT}/modules/m/scripts/x.py"' >tests/x.bats
+  git add -- tests/x.bats
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "the old path after a variable of the root still names the old one" {
+  # Arrange
+  commit_files 'scripts/x.py' 'X.' 'tests/x.bats' 'run "${ROOT}/scripts/x.py"'
+  mkdir -p -- modules/m/scripts
+  git mv -- scripts/x.py modules/m/scripts/x.py
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'tests/x.bats:1: names scripts/x.py, which this commit renames to modules/m/scripts/x.py' ]]
+}
+
 @test "a file that takes an extension keeps its name, and its new path is no reference to the old one" {
   # Arrange
   commit_files 'bin/tool' 'Tool.' 'README.md' 'Run tool, or edit bin/tool.sh.'

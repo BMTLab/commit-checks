@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Fixed
+
+- The hook `references` read `"${ROOT}/modules/tool/home/tool.sh"`
+  as a mention of `home/tool.sh`, after `git mv home/tool.sh modules/tool/home/tool.sh`,
+  since only the whole path before the name could be a path of the index.
+  Now a path of the index may start after any slash of the mention,
+  as after a variable of the root or the folder above the repository;
+  `"${ROOT}/home/tool.sh"` still names the old one.
+
 ## [1.1.4] - 2026-11-28
 
 ### Fixed

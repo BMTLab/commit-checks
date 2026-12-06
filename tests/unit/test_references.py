@@ -8,6 +8,23 @@ from hypothesis import strategies as st
 
 # The characters that the extended regular expressions of git grep take as special.
 ERE_SPECIAL_CHARACTERS = frozenset(".[]()*+?{}|^$\\")
+# Any text, and text of the pieces of a path, which reaches each step of ends_an_indexed_path.
+ANY_TEXT = st.text(alphabet=st.characters(exclude_categories=["Cs"]), max_size=40)
+PATH_PIECES = [
+    "/",
+    "./",
+    "../",
+    "modules",
+    "m",
+    "a-b",
+    "~",
+    '"',
+    " ",
+    "${ROOT}",
+    "$ROOT",
+    "$(ROOT)",
+]
+PATH_LEADS = st.lists(st.sampled_from(PATH_PIECES), max_size=12).map("".join)
 
 
 @given(name=st.text(alphabet=st.characters(exclude_categories=["Cs"]), min_size=1, max_size=40))
@@ -62,6 +79,68 @@ def test_names_of_should_leave_out_the_file_name_when_the_path_took_an_extension
 
     # Assert
     assert names == ["bin/tool"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("modules/m/scripts/x.py", True),
+        ("./modules/m/scripts/x.py", True),
+        ('"${ROOT}/modules/m/scripts/x.py"', True),
+        ('"$ROOT/modules/m/scripts/x.py"', True),
+        ("$(ROOT)/modules/m/scripts/x.py", True),
+        ("repository/modules/m/scripts/x.py", True),
+        ("scripts/x.py", False),
+        ("/scripts/x.py", False),
+        ('"${ROOT}/scripts/x.py"', False),
+        ("repository/scripts/x.py", False),
+    ],
+)
+def test_ends_an_indexed_path_should_be_true_when_the_path_after_a_folder_is_indexed(
+    commit_checks: ModuleType, text: str, *, expected: bool
+) -> None:
+    """Check that a root before the new path, such as a variable, leaves it the new path."""
+    # Arrange
+    name = "scripts/x.py"
+    start = text.rindex(name)
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(text, start, name, {"modules/m/scripts/x.py"})
+
+    # Assert
+    assert result is expected
+
+
+@given(lead=st.one_of(ANY_TEXT, PATH_LEADS))
+def test_ends_an_indexed_path_should_be_false_when_no_indexed_path_ends_with_the_name(
+    commit_checks: ModuleType, lead: str
+) -> None:
+    """Check that a name passes only as the end of an indexed path, whatever comes before it."""
+    # Arrange
+    name = "scripts/x.py"
+    text = f"{lead}/{name}"
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(text, len(lead) + 1, name, {"modules/m/other.py"})
+
+    # Assert
+    assert result is False
+
+
+@given(lead=st.text(alphabet=st.characters(exclude_categories=["Cs"], exclude_characters="/")))
+def test_ends_an_indexed_path_should_be_false_when_no_slash_stands_before_the_name(
+    commit_checks: ModuleType, lead: str
+) -> None:
+    """Check that only a slash before the old path lets it end the new path of the index."""
+    # Arrange
+    name = "scripts/x.py"
+    text = f"{lead}{name}"
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(text, len(lead), name, {"modules/m/scripts/x.py"})
+
+    # Assert
+    assert result is False
 
 
 def test_ere_pattern_should_end_without_a_dot_when_no_dot_may_follow(

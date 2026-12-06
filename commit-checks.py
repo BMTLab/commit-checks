@@ -754,8 +754,8 @@ def ends_an_indexed_path(
     Returns
     -------
     bool
-        True where a slash stands before the name, and the path that it ends,
-        without a leading ./, is a path of the index.
+        True where a slash stands before the name, and the path that it ends
+        is a path of the index, as a whole or from any slash before the name on.
     """
     if start == 0 or text[start - 1] != "/":
         return False
@@ -764,7 +764,14 @@ def ends_an_indexed_path(
     while head > 0 and PATH_CHARACTER.fullmatch(text[head - 1]):
         head -= 1
 
-    return text[head : start + len(name)].removeprefix("./") in indexed_paths
+    path = text[head : start + len(name)]
+    # The path of the index may start at any slash of the text: after ./, after a variable
+    # of the root, as in "${ROOT}/modules/m/x.py" or $(ROOT)/modules/m/x.py,
+    # or after the folder above the repository. A tail that the index holds is a file
+    # after the commit, longer than the name, so the line names that file and not the old path.
+    tails = (path[slash + 1 :] for slash in range(start - 1 - head) if path[slash] == "/")
+
+    return path in indexed_paths or any(tail in indexed_paths for tail in tails)
 
 
 def names_it_alone(
