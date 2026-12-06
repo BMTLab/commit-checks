@@ -77,7 +77,7 @@ commit-checks untracked
 - `line-length FILE`: no line of the message in FILE,
   the subject included, is longer than 72 characters.
   A line that holds a URL, such as `See: https://...`, may run past.
-- `references [--exclude GLOB]...`: no file of the index names a path
+- `references [--exclude GLOB]... [--variable NAME=GLOB]...`: no file of the index names a path
   that the commit renames or deletes, by its path,
   or by its file name when no other file of the index has that name.
   Where the index holds the old path with an extension, as `bin/tool.sh` for `bin/tool`,
@@ -91,6 +91,18 @@ commit-checks untracked
   or `${ROOT}/home/tool.sh`, names the old one.
   `CHANGELOG.md` may name the old paths, and each `--exclude`
   leaves out more files, by a glob from the top of the repository.
+  Each `--variable` names a variable that stands for a folder,
+  where a mention starts with it, as `${NAME}/`, `$NAME/`, `$(NAME)/` or `{NAME}/`.
+  Each part of GLOB up to its last wildcard takes the folder at its place above the file,
+  and the parts after it stay as written:
+  with `--variable 'MODULE_DIRECTORY=modules/*'`,
+  `${MODULE_DIRECTORY}/scripts/x.py` in `modules/m/tests/x.bats` names `modules/m/scripts/x.py`,
+  so it passes after a move of `scripts/x.py` there.
+  A variable that no `--variable` names may stand for the root,
+  so `${ROOT}/scripts/x.py` still names `scripts/x.py`.
+  `--variable` only lets a mention pass, and finds none:
+  after a move of `modules/m/scripts/x.py` to `scripts/x.py`,
+  the hook looks for the old path as text, so it misses `${MODULE_DIRECTORY}/scripts/x.py`.
 - `temporary`: the commit adds no file named like
   `*.orig`, `*.rej`, `*.bak`, `*.swp`, `*.swo`, `*~`, `.#*`, `#*#`, `*.tmp`,
   `.DS_Store` or `Thumbs.db`.

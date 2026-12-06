@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Added
+
+- `commit-checks references --variable NAME=GLOB` names a variable that stands for a folder,
+  as `MODULE_DIRECTORY=modules/*`, so a mention such as `"${MODULE_DIRECTORY}/scripts/x.py"`
+  in `modules/m/tests/x.bats` names `modules/m/scripts/x.py`.
+  Before, the hook read it as a mention of `scripts/x.py` after a move of that file
+  into `modules/m/scripts/`, and the only way out was `--exclude` of the whole file.
+
 ### Fixed
 
 - The hook `references` read `"${ROOT}/modules/tool/home/tool.sh"`

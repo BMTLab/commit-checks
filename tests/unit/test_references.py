@@ -24,7 +24,13 @@ PATH_PIECES = [
     "$ROOT",
     "$(ROOT)",
 ]
-PATH_LEADS = st.lists(st.sampled_from(PATH_PIECES), max_size=12).map("".join)
+VARIABLE_PIECES = [
+    "${MODULE_DIRECTORY}",
+    "$MODULE_DIRECTORY",
+    "$(MODULE_DIRECTORY)",
+    "{MODULE_DIRECTORY}",
+]
+PATH_LEADS = st.lists(st.sampled_from(PATH_PIECES + VARIABLE_PIECES), max_size=12).map("".join)
 
 
 @given(name=st.text(alphabet=st.characters(exclude_categories=["Cs"]), min_size=1, max_size=40))
@@ -105,7 +111,7 @@ def test_ends_an_indexed_path_should_be_true_when_the_path_after_a_folder_is_ind
     start = text.rindex(name)
 
     # Act
-    result = commit_checks.ends_an_indexed_path(text, start, name, {"modules/m/scripts/x.py"})
+    result = commit_checks.ends_an_indexed_path(text, start, name, {"modules/m/scripts/x.py"}, {})
 
     # Assert
     assert result is expected
@@ -119,9 +125,12 @@ def test_ends_an_indexed_path_should_be_false_when_no_indexed_path_ends_with_the
     # Arrange
     name = "scripts/x.py"
     text = f"{lead}/{name}"
+    folders = {"MODULE_DIRECTORY": "modules/m"}
 
     # Act
-    result = commit_checks.ends_an_indexed_path(text, len(lead) + 1, name, {"modules/m/other.py"})
+    result = commit_checks.ends_an_indexed_path(
+        text, len(lead) + 1, name, {"modules/m/other.py"}, folders
+    )
 
     # Assert
     assert result is False
@@ -135,12 +144,135 @@ def test_ends_an_indexed_path_should_be_false_when_no_slash_stands_before_the_na
     # Arrange
     name = "scripts/x.py"
     text = f"{lead}{name}"
+    folders = {"MODULE_DIRECTORY": "modules/m"}
 
     # Act
-    result = commit_checks.ends_an_indexed_path(text, len(lead), name, {"modules/m/scripts/x.py"})
+    result = commit_checks.ends_an_indexed_path(
+        text, len(lead), name, {"modules/m/scripts/x.py"}, folders
+    )
 
     # Assert
     assert result is False
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('"${MODULE_DIRECTORY}/scripts/x.py"', True),
+        ('"$MODULE_DIRECTORY/scripts/x.py"', True),
+        ("$(MODULE_DIRECTORY)/scripts/x.py", True),
+        ('f"{MODULE_DIRECTORY}/scripts/x.py"', True),
+        ('"${MODULE_DIRECTORY}/../m/scripts/x.py"', True),
+        ('"${DOTFILES_ROOT}/scripts/x.py"', False),
+        ('"$OTHER_MODULE_DIRECTORY/scripts/x.py"', False),
+        ('"${MODULE_DIRECTORY}/old/scripts/x.py"', False),
+    ],
+)
+def test_ends_an_indexed_path_should_be_true_when_a_known_variable_makes_an_indexed_path(
+    commit_checks: ModuleType, text: str, *, expected: bool
+) -> None:
+    """Check that a variable of --variable stands for its folder, and any other for none."""
+    # Arrange
+    name = "scripts/x.py"
+    start = text.rindex(name)
+    folders = {"MODULE_DIRECTORY": "modules/m"}
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(
+        text, start, name, {"modules/m/scripts/x.py"}, folders
+    )
+
+    # Assert
+    assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("folder_glob", "file_path", "expected"),
+    [
+        ("modules/*", "modules/m/tests/x.bats", "modules/m"),
+        ("modules/*/home", "modules/m/tests/x.bats", "modules/m/home"),
+        ("modules/*", "modules/m/x.bats", "modules/m"),
+        ("modules/*", "modules/x.bats", None),
+        ("modules/*", "tests/x.bats", None),
+        ("modules/test-*", "modules/m/tests/x.bats", None),
+        ("shared/lib", "tests/x.bats", "shared/lib"),
+    ],
+)
+def test_folder_of_variable_should_take_each_wildcard_from_the_folders_of_the_file(
+    commit_checks: ModuleType, folder_glob: str, file_path: str, expected: str | None
+) -> None:
+    """Check that a glob matches the file up to its last wildcard and keeps the rest."""
+    # Arrange: the glob of a --variable and the file of a line.
+
+    # Act
+    folder = commit_checks.folder_of_variable(folder_glob, file_path)
+
+    # Assert
+    assert folder == expected
+
+
+@given(
+    folders=st.lists(
+        st.text(
+            alphabet=st.characters(exclude_categories=["Cs"], exclude_characters="/"), min_size=1
+        ),
+        min_size=1,
+        max_size=4,
+    )
+)
+def test_folder_of_variable_should_give_the_folders_of_the_file_for_a_glob_of_wildcards(
+    commit_checks: ModuleType, folders: list[str]
+) -> None:
+    """Check that a glob of one * per folder gives back the folders that hold the file."""
+    # Arrange
+    file_path = "/".join([*folders, "x.bats"])
+    folder_glob = "/".join("*" for _ in folders)
+
+    # Act
+    folder = commit_checks.folder_of_variable(folder_glob, file_path)
+
+    # Assert
+    assert folder == "/".join(folders)
+
+
+@pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        ("MODULE_DIRECTORY=modules/*", ("MODULE_DIRECTORY", "modules/*")),
+        ("_HOME2=a/b=c", ("_HOME2", "a/b=c")),
+        ("MODULE_DIRECTORY=./modules//*/", ("MODULE_DIRECTORY", "modules/*")),
+        ("ROOT=.", ("ROOT", ".")),
+    ],
+)
+def test_parse_variable_should_split_at_the_first_equals_sign(
+    commit_checks: ModuleType, argument: str, expected: tuple[str, str]
+) -> None:
+    """Check that the name ends at the first = and the glob keeps any other."""
+    # Arrange: the value of a --variable.
+
+    # Act
+    variable = commit_checks.parse_variable(argument)
+
+    # Assert
+    assert (variable.name, variable.folder_glob) == expected
+
+
+@pytest.mark.parametrize(
+    "argument",
+    ["MODULE_DIRECTORY", "MODULE_DIRECTORY=", "=modules/*", "2X=a", "A-B=a", "X=/a", "X=../a"],
+)
+def test_parse_variable_should_raise_a_usage_error_when_the_value_is_no_name_and_glob(
+    commit_checks: ModuleType, argument: str
+) -> None:
+    """Check that a --variable without a name of the shell or a relative glob ends with usage."""
+    # Arrange: the value of a --variable.
+
+    # Act
+    with pytest.raises(commit_checks.UsageError) as raised:
+        commit_checks.parse_variable(argument)
+
+    # Assert
+    assert "--variable needs NAME=GLOB" in str(raised.value)
 
 
 def test_ere_pattern_should_end_without_a_dot_when_no_dot_may_follow(

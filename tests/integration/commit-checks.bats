@@ -514,6 +514,56 @@ bats_test_function --description 'a carriage return inside a line leaves the lin
   [[ "${output}" == 'tests/x.bats:1: names scripts/x.py, which this commit renames to modules/m/scripts/x.py' ]]
 }
 
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "a path after a variable of --variable counts from the folder that the variable stands for" {
+  # Arrange: a move of scripts/x.py into module m, whose test names it from the module.
+  commit_files 'scripts/x.py' 'X.' 'modules/m/tests/x.bats' 'run "${ROOT}/scripts/x.py"'
+  mkdir -p -- modules/m/scripts
+  git mv -- scripts/x.py modules/m/scripts/x.py
+  printf '%s\n' 'run "${MODULE_DIRECTORY}/scripts/x.py"' >modules/m/tests/x.bats
+  git add -- modules/m/tests/x.bats
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --variable 'MODULE_DIRECTORY=modules/*'
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "without --variable, the old path after a variable names the old one" {
+  # Arrange
+  commit_files 'scripts/x.py' 'X.' 'modules/m/tests/x.bats' 'run "${ROOT}/scripts/x.py"'
+  mkdir -p -- modules/m/scripts
+  git mv -- scripts/x.py modules/m/scripts/x.py
+  printf '%s\n' 'run "${MODULE_DIRECTORY}/scripts/x.py"' >modules/m/tests/x.bats
+  git add -- modules/m/tests/x.bats
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'modules/m/tests/x.bats:1: names scripts/x.py, which this commit renames to modules/m/scripts/x.py' ]]
+}
+
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "a variable that --variable leaves out still names the old path in a file of the module" {
+  # Arrange: the line that a move into a module leaves behind when nobody changes it.
+  commit_files 'scripts/x.py' 'X.' 'tests/x.bats' 'run "${ROOT}/scripts/x.py"'
+  mkdir -p -- modules/m/scripts modules/m/tests
+  git mv -- scripts/x.py modules/m/scripts/x.py
+  git mv -- tests/x.bats modules/m/tests/x.bats
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --variable 'MODULE_DIRECTORY=modules/*'
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'modules/m/tests/x.bats:1: names scripts/x.py, which this commit renames to modules/m/scripts/x.py' ]]
+}
+
 @test "a file that takes an extension keeps its name, and its new path is no reference to the old one" {
   # Arrange
   commit_files 'bin/tool' 'Tool.' 'README.md' 'Run tool, or edit bin/tool.sh.'
@@ -701,6 +751,10 @@ bats_test_function --description 'line-length without a file ends with CC_ERR_US
   -- a_wrong_command_line_ends_with_usage 'line-length takes one file' line-length
 bats_test_function --description '--exclude without a glob ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' references --exclude
+bats_test_function --description '--variable without a value ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--variable needs NAME=GLOB' references --variable
+bats_test_function --description '--variable without a glob ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--variable needs NAME=GLOB' references --variable=MODULE_DIRECTORY
 bats_test_function --description 'trailers with a message file that is missing ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'cannot read the message file missing-message' trailers missing-message
 bats_test_function --description 'line-length with a message file that is missing ends with CC_ERR_USAGE' \

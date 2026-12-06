@@ -31,7 +31,9 @@ Version: 1.1.4
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import os
+import posixpath
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import], git is the point
@@ -41,7 +43,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, TextIO
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from collections.abc import Set as AbstractSet
 
 # region Constants
@@ -111,6 +113,21 @@ PYTHON_NAME_AFTER: Final = r"(?![A-Za-z0-9_-])"
 PYTHON_NAME_AFTER_WITHOUT_DOT: Final = r"(?![A-Za-z0-9_.-])"
 # The characters that the extended regular expressions of git grep take as special.
 ERE_SPECIAL_PATTERN: Final = re.compile(r"([.\[\]()*+?{}|^$\\])")
+# The name of a variable of the shell, of make or of Python, as --variable NAME=GLOB takes it.
+VARIABLE_NAME: Final = r"[A-Za-z_][A-Za-z0-9_]*"
+VARIABLE_NAME_PATTERN: Final = re.compile(VARIABLE_NAME)
+# A variable right before a slash, from the last { or $ before it on:
+# ${NAME} and the {NAME} of a Python f-string match from the brace, then $(NAME) and $NAME.
+VARIABLE_BEFORE_SLASH_PATTERN: Final = re.compile(
+    rf"\{{({VARIABLE_NAME})\}}|\$\(({VARIABLE_NAME})\)|\$({VARIABLE_NAME})"
+)
+# A part of a glob that holds one of these characters is a wildcard, as fnmatch reads it.
+WILDCARD_PATTERN: Final = re.compile(r"[*?\[]")
+# The options of references, with what to do when one has no value.
+REFERENCE_OPTIONS: Final = {
+    "--exclude": "--exclude needs a glob, such as docs/history/*.md",
+    "--variable": "--variable needs NAME=GLOB, such as MODULE_DIRECTORY=modules/*",
+}
 
 # What to do next when git fails, by the kind of the failure.
 NEXT_STEP_NO_GIT: Final = "install git, or put it on PATH"
@@ -130,9 +147,12 @@ Commands:
                        and no blank line parts the trailers.
   line-length FILE     No line of the message in FILE runs past {LINE_LENGTH_LIMIT} characters,
                        apart from a line that holds a URL.
-  references [--exclude GLOB]...
+  references [--exclude GLOB]... [--variable NAME=GLOB]...
                        No file of the index names a path that the commit renames or deletes.
-                       CHANGELOG.md may keep the old names; GLOB leaves out more files.
+                       CHANGELOG.md may keep the old names; --exclude GLOB leaves out more files.
+                       A path after ${{NAME}}/ counts from the folder that --variable gives NAME:
+                       each part of GLOB up to its last * takes the folder at its place
+                       above the file, so modules/* stands for modules/m in modules/m/tests.
   temporary            The commit adds no temporary file, such as a .orig, .rej, .bak or .swp.
   untracked            List the untracked files, which the commit leaves out; never fails.
   --help               Print this help.
@@ -633,6 +653,22 @@ class Move:
         return f"renames to {self.new}" if self.new else "deletes"
 
 
+@dataclass(frozen=True, slots=True)
+class FolderVariable:
+    """A variable that stands for a folder of the repository, as --variable NAME=GLOB names it."""
+
+    name: str
+    folder_glob: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceOptions:
+    """The options of the references command."""
+
+    excludes: tuple[str, ...]
+    variables: tuple[FolderVariable, ...]
+
+
 def staged_moves() -> list[Move]:
     """Return the paths that the staged commit renames or deletes.
 
@@ -735,8 +771,119 @@ def names_of(move: Move, indexed_names: set[str], *, has_extension: bool) -> lis
     return names
 
 
+def folder_of_variable(folder_glob: str, file_path: str) -> str | None:
+    """Return the folder that a variable stands for in a file, from the glob of --variable.
+
+    Each part of the glob up to its last wildcard matches the folder at its place
+    above the file, and the parts after it stay as written:
+    ``modules/*/home`` gives ``modules/m/home`` in ``modules/m/tests/x.bats``.
+
+    Parameters
+    ----------
+    folder_glob
+        The glob, from the top of the repository, such as ``modules/*``.
+    file_path
+        The path of the file that holds the line, from the top of the repository.
+
+    Returns
+    -------
+    str | None
+        The folder, or None where the folders of the file do not match the glob.
+    """
+    glob_parts = folder_glob.split("/")
+    folders = file_path.split("/")[:-1]
+    wildcards = [place for place, part in enumerate(glob_parts) if WILDCARD_PATTERN.search(part)]
+    matched_count = wildcards[-1] + 1 if wildcards else 0
+
+    if matched_count > len(folders):
+        return None
+
+    # fnmatch takes one part at a time, so a * never crosses a slash.
+    taken = folders[:matched_count]
+    pairs = zip(taken, glob_parts[:matched_count], strict=True)
+
+    if not all(itertools.starmap(fnmatch.fnmatchcase, pairs)):
+        return None
+
+    return "/".join([*taken, *glob_parts[matched_count:]])
+
+
+def folders_of_variables(variables: Sequence[FolderVariable], file_path: str) -> dict[str, str]:
+    """Return the folder that each variable of --variable stands for in a file.
+
+    Parameters
+    ----------
+    variables
+        The variables of --variable.
+    file_path
+        The path of the file that holds the line, from the top of the repository.
+
+    Returns
+    -------
+    dict[str, str]
+        The folder of each variable whose glob the folders of the file match.
+    """
+    return {
+        variable.name: folder
+        for variable in variables
+        if (folder := folder_of_variable(variable.folder_glob, file_path)) is not None
+    }
+
+
+def paths_of_variables(
+    text: str, head: int, start: int, end: int, variable_folders: Mapping[str, str]
+) -> list[str]:
+    """Return the paths that the variables of --variable make of a path in a line.
+
+    Parameters
+    ----------
+    text
+        The line.
+    head
+        Where the path starts, as the walk back over its characters finds it.
+    start
+        Where the name at the end of the path starts.
+    end
+        Where that name ends.
+    variable_folders
+        The folder that each variable of --variable stands for in the file of the line.
+
+    Returns
+    -------
+    list[str]
+        For each slash before the name that a known variable stands right before,
+        the folder of the variable joined with the rest of the path, normalized.
+    """
+    if not variable_folders:
+        return []
+
+    paths: list[str] = []
+
+    # The walk back stops at the brace of ${NAME}, but takes the letters of $NAME,
+    # so the slash after a variable lies at the head of the path or after it.
+    for slash in range(head, start):
+        if text[slash] != "/":
+            continue
+        opener = max(text.rfind("$", 0, slash), text.rfind("{", 0, slash))
+        if opener < 0:
+            continue
+        variable = VARIABLE_BEFORE_SLASH_PATTERN.fullmatch(text, opener, slash)
+        if variable is None:
+            continue
+        folder = variable_folders.get(next(group for group in variable.groups() if group))
+        if folder is not None:
+            # normpath folds a ../ after the variable, as in ${MODULE_DIRECTORY}/../m/x.py.
+            paths.append(posixpath.normpath(f"{folder}{text[slash:end]}"))
+
+    return paths
+
+
 def ends_an_indexed_path(
-    text: str, start: int, name: str, indexed_paths: AbstractSet[str]
+    text: str,
+    start: int,
+    name: str,
+    indexed_paths: AbstractSet[str],
+    variable_folders: Mapping[str, str],
 ) -> bool:
     """Tell whether a name in a line ends a longer path that the index holds.
 
@@ -750,12 +897,15 @@ def ends_an_indexed_path(
         The old path, or its file name.
     indexed_paths
         The paths that the index holds after the commit.
+    variable_folders
+        The folder that each variable of --variable stands for in the file of the line.
 
     Returns
     -------
     bool
         True where a slash stands before the name, and the path that it ends
-        is a path of the index, as a whole or from any slash before the name on.
+        is a path of the index, as a whole, from any slash before the name on,
+        or after a variable of --variable, from the folder of the variable.
     """
     if start == 0 or text[start - 1] != "/":
         return False
@@ -764,18 +914,31 @@ def ends_an_indexed_path(
     while head > 0 and PATH_CHARACTER.fullmatch(text[head - 1]):
         head -= 1
 
-    path = text[head : start + len(name)]
+    end = start + len(name)
+    path = text[head:end]
     # The path of the index may start at any slash of the text: after ./, after a variable
     # of the root, as in "${ROOT}/modules/m/x.py" or $(ROOT)/modules/m/x.py,
     # or after the folder above the repository. A tail that the index holds is a file
     # after the commit, longer than the name, so the line names that file and not the old path.
     tails = (path[slash + 1 :] for slash in range(start - 1 - head) if path[slash] == "/")
 
-    return path in indexed_paths or any(tail in indexed_paths for tail in tails)
+    if path in indexed_paths or any(tail in indexed_paths for tail in tails):
+        return True
+
+    # Only --variable tells what a variable holds: any other may stand for the root,
+    # so "${ROOT}/scripts/x.py" keeps naming scripts/x.py.
+    resolved = paths_of_variables(text, head, start, end, variable_folders)
+
+    return any(resolved_path in indexed_paths for resolved_path in resolved)
 
 
 def names_it_alone(
-    text: str, name: str, indexed_paths: AbstractSet[str], *, is_dot_after: bool
+    text: str,
+    name: str,
+    indexed_paths: AbstractSet[str],
+    variable_folders: Mapping[str, str],
+    *,
+    is_dot_after: bool,
 ) -> bool:
     """Tell whether a line names a path or a name, and not only as the end of an indexed path.
 
@@ -787,6 +950,8 @@ def names_it_alone(
         The old path, or its file name.
     indexed_paths
         The paths that the index holds after the commit.
+    variable_folders
+        The folder that each variable of --variable stands for in the file of the line.
     is_dot_after
         Whether a dot may follow the name, as ere_pattern takes it.
 
@@ -799,7 +964,7 @@ def names_it_alone(
     pattern = re.compile(f"{PYTHON_NAME_BEFORE}{re.escape(name)}{after}")
 
     return any(
-        not ends_an_indexed_path(text, match.start(), name, indexed_paths)
+        not ends_an_indexed_path(text, match.start(), name, indexed_paths, variable_folders)
         for match in pattern.finditer(text)
     )
 
@@ -807,7 +972,7 @@ def names_it_alone(
 def references_to(
     name: str,
     move: Move,
-    excludes: Sequence[str],
+    options: ReferenceOptions,
     indexed_paths: AbstractSet[str],
     *,
     is_dot_after: bool = True,
@@ -820,8 +985,9 @@ def references_to(
         The old path, or its file name.
     move
         The move it belongs to, for the finding.
-    excludes
-        The globs of the files that may name it.
+    options
+        The globs of the files that may name it, besides the changelog,
+        and the variables of --variable.
     indexed_paths
         The paths that the index holds after the commit: a longer path among them
         that ends with the name is another file, not a reference to it.
@@ -833,21 +999,28 @@ def references_to(
     list[str]
         One finding per line, as ``FILE:LINE: ...``.
     """
-    pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in excludes)]
+    globs = [*REFERENCE_EXCLUDES, *options.excludes]
+    pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in globs)]
     pattern = ere_pattern(name, is_dot_after=is_dot_after)
     arguments = ["grep", "--cached", "-I", "-n", "-z", "-E", "-e", pattern]
     output = run_git([*arguments, "--", *pathspecs], accepted=GIT_GREP_NO_MATCH)
 
     # With -z, each match is PATH NUL LINE NUL TEXT, and a newline ends it.
     findings: list[str] = []
+    # A variable stands for a folder by the file of the line, and a file has many lines.
+    folders_by_file: dict[str, dict[str, str]] = {}
 
     # splitlines would also split at a form feed or a vertical tab inside the text.
     for match in output.decode("utf-8", errors="surrogateescape").split("\n"):
         if not match:
             continue
         path, number, text = match.split("\0", 2)
+        if path not in folders_by_file:
+            folders_by_file[path] = folders_of_variables(options.variables, path)
 
-        if not names_it_alone(text, name, indexed_paths, is_dot_after=is_dot_after):
+        if not names_it_alone(
+            text, name, indexed_paths, folders_by_file[path], is_dot_after=is_dot_after
+        ):
             continue
 
         findings.append(f"{path}:{number}: names {name}, which this commit {move.what_happens()}")
@@ -855,13 +1028,14 @@ def references_to(
     return findings
 
 
-def check_references(excludes: Sequence[str]) -> list[str]:
+def check_references(options: ReferenceOptions) -> list[str]:
     """Find the files of the index that name a path the commit renames or deletes.
 
     Parameters
     ----------
-    excludes
-        The globs of the files that may name an old path, besides the changelog.
+    options
+        The globs of the files that may name an old path, besides the changelog,
+        and the variables of --variable.
 
     Returns
     -------
@@ -882,9 +1056,8 @@ def check_references(excludes: Sequence[str]) -> list[str]:
     for move in moves:
         has_extension = took_extension(move, indexed_paths)
         for name in names_of(move, indexed_names, has_extension=has_extension):
-            globs = [*REFERENCE_EXCLUDES, *excludes]
             findings_of_name = references_to(
-                name, move, globs, indexed_paths, is_dot_after=not has_extension
+                name, move, options, indexed_paths, is_dot_after=not has_extension
             )
             for finding in findings_of_name:
                 place = (finding.split(": ", 1)[0], move.old)
@@ -1045,7 +1218,78 @@ def command_line_length(arguments: Sequence[str]) -> int:
     return CC_ERR_LINE_LENGTH
 
 
-def parse_excludes(arguments: Sequence[str]) -> list[str]:
+def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int]:
+    """Return an option of references, its value, and the position after them.
+
+    Parameters
+    ----------
+    arguments
+        The command line after ``references``.
+    position
+        Where the option stands, as ``--name value`` or ``--name=value``.
+
+    Returns
+    -------
+    tuple[str, str, int]
+        The name of the option, its value, and the position of the next option.
+
+    Raises
+    ------
+    UsageError
+        When the option is unknown or has no value.
+    """
+    option, has_equals_sign, value = arguments[position].partition("=")
+
+    if option not in REFERENCE_OPTIONS:
+        message = f"references takes no argument {arguments[position]}"
+
+        raise UsageError(message)
+
+    if has_equals_sign:
+        return option, value, position + 1
+
+    if position + 1 == len(arguments):
+        raise UsageError(REFERENCE_OPTIONS[option])
+
+    return option, arguments[position + 1], position + 2
+
+
+def parse_variable(argument: str) -> FolderVariable:
+    """Parse the value of --variable, as NAME=GLOB.
+
+    Parameters
+    ----------
+    argument
+        The value, such as ``MODULE_DIRECTORY=modules/*``.
+
+    Returns
+    -------
+    FolderVariable
+        The name before the first equals sign, and the glob after it, normalized.
+
+    Raises
+    ------
+    UsageError
+        When the name is no name of a variable,
+        or the glob is empty, absolute or out of the repository.
+    """
+    name, _, written_glob = argument.partition("=")
+    # A path from git holds no ./ and no doubled slash, so a glob with them would match nothing.
+    folder_glob = posixpath.normpath(written_glob) if written_glob else ""
+    is_outside = folder_glob.startswith("/") or folder_glob.split("/")[0] == ".."
+
+    if not VARIABLE_NAME_PATTERN.fullmatch(name) or not folder_glob or is_outside:
+        message = (
+            "--variable needs NAME=GLOB, the name of a variable and a glob"
+            f" from the top of the repository, such as MODULE_DIRECTORY=modules/*, not {argument}"
+        )
+
+        raise UsageError(message)
+
+    return FolderVariable(name, folder_glob)
+
+
+def parse_reference_options(arguments: Sequence[str]) -> ReferenceOptions:
     """Parse the options of the references command.
 
     Parameters
@@ -1055,35 +1299,21 @@ def parse_excludes(arguments: Sequence[str]) -> list[str]:
 
     Returns
     -------
-    list[str]
-        The globs of ``--exclude GLOB`` and ``--exclude=GLOB``.
-
-    Raises
-    ------
-    UsageError
-        When an option is unknown or has no value.
+    ReferenceOptions
+        The globs of ``--exclude GLOB`` and the variables of ``--variable NAME=GLOB``.
     """
     excludes: list[str] = []
+    variables: list[FolderVariable] = []
     position = 0
 
     while position < len(arguments):
-        argument = arguments[position]
-        if argument == "--exclude":
-            if position + 1 == len(arguments):
-                message = "--exclude needs a glob, such as docs/history/*.md"
-
-                raise UsageError(message)
-            excludes.append(arguments[position + 1])
-            position += 2
-        elif argument.startswith("--exclude="):
-            excludes.append(argument.removeprefix("--exclude="))
-            position += 1
+        option, value, position = split_option(arguments, position)
+        if option == "--exclude":
+            excludes.append(value)
         else:
-            message = f"references takes no argument {argument}"
+            variables.append(parse_variable(value))
 
-            raise UsageError(message)
-
-    return excludes
+    return ReferenceOptions(tuple(excludes), tuple(variables))
 
 
 def command_references(arguments: Sequence[str]) -> int:
@@ -1092,14 +1322,14 @@ def command_references(arguments: Sequence[str]) -> int:
     Parameters
     ----------
     arguments
-        The options ``--exclude GLOB``.
+        The options ``--exclude GLOB`` and ``--variable NAME=GLOB``.
 
     Returns
     -------
     int
         0, or CC_ERR_REFERENCES when a finding comes up.
     """
-    findings = check_references(parse_excludes(arguments))
+    findings = check_references(parse_reference_options(arguments))
 
     if not findings:
         return 0
@@ -1107,7 +1337,9 @@ def command_references(arguments: Sequence[str]) -> int:
     write_lines(sys.stdout, findings)
     report(
         "point each reference at the new path, or take it out;",
-        "a file that names the old path on purpose goes into --exclude in .pre-commit-config.yaml",
+        "a file that names the old path on purpose goes into --exclude,",
+        "and a variable of a folder before a path, as ${MODULE_DIRECTORY}/x.py, into --variable,",
+        "in the args of the hook in .pre-commit-config.yaml",
     )
 
     return CC_ERR_REFERENCES
