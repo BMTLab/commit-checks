@@ -154,16 +154,17 @@ Each finding is a line on stdout, and the lines on stderr say what to do.
 
 ## Exit codes
 
-| Code | Name                 | Meaning                                                       |
-| ---- | -------------------- | ------------------------------------------------------------- |
-| `0`  | success              | no finding                                                    |
-| `10` | `CC_ERR_USAGE`       | a wrong command line, or a file that it cannot read or write  |
-| `20` | `CC_ERR_TRAILERS`    | a line that looks like a trailer is none that git parses      |
-| `30` | `CC_ERR_REFERENCES`  | a file names a path that the commit renames or deletes        |
-| `40` | `CC_ERR_TEMPORARY`   | the commit adds a temporary file                              |
-| `50` | `CC_ERR_GIT`         | git failed, such as outside a repository                      |
-| `60` | `CC_ERR_LINE_LENGTH` | a line of the message is longer than 72 characters            |
-| `70` | `CC_ERR_FILE_FORMAT` | a file that the commit adds or changes breaks the file format |
+| Code  | Name                 | Meaning                                                         |
+| ----- | -------------------- | --------------------------------------------------------------- |
+| `0`   | success              | no finding                                                      |
+| `10`  | `CC_ERR_USAGE`       | a wrong command line, or a file that it cannot read or write    |
+| `20`  | `CC_ERR_TRAILERS`    | a line that looks like a trailer is none that git parses        |
+| `30`  | `CC_ERR_REFERENCES`  | a file names a path that the commit renames or deletes          |
+| `40`  | `CC_ERR_TEMPORARY`   | the commit adds a temporary file                                |
+| `50`  | `CC_ERR_GIT`         | git failed, such as outside a repository                        |
+| `60`  | `CC_ERR_LINE_LENGTH` | a line of the message is longer than 72 characters              |
+| `70`  | `CC_ERR_FILE_FORMAT` | a file that the commit adds or changes breaks the file format   |
+| `141` | closed pipe          | the reader of stdout or of stderr stopped early, as `head` does |
 
 ## How it works
 

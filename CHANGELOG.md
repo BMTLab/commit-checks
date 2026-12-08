@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning][semver].
   so a commit that deleted that file failed at each mention of the settings of the user.
   Now such a path names a file of the home,
   unless `--variable HOME=GLOB` names the folder that mirrors the home.
+- A run whose reader of stdout or of stderr stopped early, as `head` does,
+  ended with 120 and a line of Python on stderr.
+  Now it ends with 141, the status of a closed pipe, without a word.
 - `commit-checks temporary` ended with a traceback and code 1
   at a file whose path is no UTF-8, under a UTF-8 locale such as `en_US.UTF-8`.
   Now the finding names the path by its bytes.

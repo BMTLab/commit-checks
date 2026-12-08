@@ -1537,6 +1537,39 @@ bats_test_function --description 'file-format --fix with a folder ends with CC_E
   [[ "${stderr}" == $'commit-checks: git failed: git is not on PATH\ncommit-checks: install git, or put it on PATH' ]]
 }
 
+#######################################
+# Check that a run whose reader of one stream has ended ends with 141, the status of a closed pipe,
+# and writes no traceback.
+#
+# Arguments:
+#   1: The stream that goes to the closed pipe: 1 for stdout, 2 for stderr.
+#   2...: The command line of commit-checks.
+#######################################
+function a_closed_pipe_ends_the_run_with_141() {
+  # Arrange: a pipe whose reader has ended, as head ends.
+  local pipe
+
+  # shellcheck disable=SC2312 # The wait below takes the status of true.
+  exec {pipe}> >(true)
+  wait "$!"
+
+  # Act
+  # shellcheck disable=SC2016 # The snippet expands its arguments in a shell of its own.
+  run --separate-stderr bash -c '
+    if [[ "$2" == 1 ]]; then "$1" "${@:4}" >&"$3"; else "$1" "${@:4}" 2>&"$3"; fi
+  ' _ "${COMMIT_CHECKS}" "$1" "${pipe}" "${@:2}"
+
+  # Assert
+  ((status == 141))
+  [[ -z "${stderr}" ]]
+}
+
+# Regression: a reader that stopped early ended the run with 120 and a line of Python on stderr.
+bats_test_function --description 'a reader of stdout that stops early ends the run with 141, without a word' \
+  -- a_closed_pipe_ends_the_run_with_141 1 --help
+bats_test_function --description 'a reader of stderr that stops early ends the run with 141, without a word' \
+  -- a_closed_pipe_ends_the_run_with_141 2 lint
+
 @test "every exit code stands in the card, the help and the README" {
   # Arrange
   local name value help_text

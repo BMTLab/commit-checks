@@ -13,7 +13,8 @@ Exit codes:
   40 CC_ERR_TEMPORARY,
   50 CC_ERR_GIT,
   60 CC_ERR_LINE_LENGTH,
-  70 CC_ERR_FILE_FORMAT.
+  70 CC_ERR_FILE_FORMAT,
+  141 the reader of stdout or of stderr stopped early, as head does.
 See: commit-checks --help, README.md, tests/.
 
 How it works:
@@ -41,6 +42,7 @@ import os
 import posixpath
 import re
 import shutil
+import signal
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import], git is the point
 import sys
@@ -64,6 +66,9 @@ CC_ERR_TEMPORARY: Final = 40
 CC_ERR_GIT: Final = 50
 CC_ERR_LINE_LENGTH: Final = 60
 CC_ERR_FILE_FORMAT: Final = 70
+
+# The status of a run whose reader of stdout or of stderr stopped early, as head does.
+CLOSED_PIPE_STATUS: Final = 128 + signal.SIGPIPE
 
 # git grep ends with 1 when nothing matches, which is no failure.
 GIT_GREP_NO_MATCH: Final = 1
@@ -219,6 +224,7 @@ Exit codes:
   50  CC_ERR_GIT: git failed, such as outside a repository
   60  CC_ERR_LINE_LENGTH: a line of the message is longer than {LINE_LENGTH_LIMIT} characters
   70  CC_ERR_FILE_FORMAT: a file that the commit adds or changes breaks the file format
+  141 the reader of stdout or of stderr stopped early, as head does
 """
 
 # endregion Constants
@@ -2116,8 +2122,43 @@ def command_file_format(arguments: Sequence[str]) -> int:
     return CC_ERR_FILE_FORMAT
 
 
+def flush_or_drop(stream: TextIO, devnull: int) -> None:
+    """Flush a stream, and point it at /dev/null where its reader has gone.
+
+    Parameters
+    ----------
+    stream
+        stdout or stderr.
+    devnull
+        A descriptor of /dev/null, open for writing.
+    """
+    # /dev/null takes what the stream holds,
+    # or the flush at the exit of Python would fail again and end the run with 120.
+    try:
+        stream.flush()
+    except BrokenPipeError:
+        os.dup2(devnull, stream.fileno())
+
+
+def end_at_a_closed_pipe() -> int:
+    """Give the bytes that a closed pipe refused to /dev/null, so Python exits without a word.
+
+    Returns
+    -------
+    int
+        CLOSED_PIPE_STATUS.
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+
+    # A stream that >&- closed is None.
+    for stream in filter(None, (sys.stdout, sys.stderr)):
+        flush_or_drop(stream, devnull)
+
+    return CLOSED_PIPE_STATUS
+
+
 def main(arguments: Sequence[str]) -> int:
-    """Run the command that the command line names.
+    """Run the command that the command line names, and end without a traceback at a closed pipe.
 
     Parameters
     ----------
@@ -2134,6 +2175,33 @@ def main(arguments: Sequence[str]) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="surrogateescape")
 
+    # The reader of stdout or of stderr may stop early, as head does:
+    # the docs of signal ask for this catch, under "Note on SIGPIPE".
+    try:
+        status = run_command(arguments)
+        # Python flushes what is left only after main, where no catch reaches;
+        # a stdout that >&- closed is None.
+        if sys.stdout is not None:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        return end_at_a_closed_pipe()
+
+    return status
+
+
+def run_command(arguments: Sequence[str]) -> int:
+    """Run the command that the command line names.
+
+    Parameters
+    ----------
+    arguments
+        The command line, without the name of the program.
+
+    Returns
+    -------
+    int
+        The exit status.
+    """
     commands: dict[str, Callable[[Sequence[str]], int]] = {
         "trailers": command_trailers,
         "line-length": command_line_length,
