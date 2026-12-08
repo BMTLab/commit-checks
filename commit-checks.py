@@ -1770,9 +1770,10 @@ def read_named_file(name: str) -> tuple[Path, bytes]:
 
         raise UsageError(message) from error
 
-    # A folder, a pipe or a device is no file to bring to the format.
+    # A folder, a pipe or a device is no file to bring to the format,
+    # and a read of a pipe would wait for a writer forever.
     if not stat.S_ISREG(mode):
-        message = f"no such file: {name}"
+        message = f"{name} is no regular file, such as a folder or a pipe"
 
         raise UsageError(message)
 

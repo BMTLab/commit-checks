@@ -1443,6 +1443,18 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   file_holds positions.xml '<points>\r\n'
 }
 
+@test "--fix names a pipe as no regular file, and never waits to read it" {
+  # Arrange
+  mkfifo -- pipe
+
+  # Act
+  run --separate-stderr timeout 10 "${COMMIT_CHECKS}" file-format --fix pipe
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == 'commit-checks: pipe is no regular file, such as a folder or a pipe' ]]
+}
+
 @test "--fix changes no file when one name leads to no file" {
   # Arrange
   printf 'alpha\r\n' >notes.txt
@@ -1526,7 +1538,7 @@ bats_test_function --description 'file-format --exclude with an empty glob ends 
 bats_test_function --description 'file-format --fix without a file ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'file-format --fix needs the files' file-format --fix
 bats_test_function --description 'file-format --fix with a folder ends with CC_ERR_USAGE' \
-  -- a_wrong_command_line_ends_with_usage 'no such file: .' file-format --fix .
+  -- a_wrong_command_line_ends_with_usage '. is no regular file, such as a folder or a pipe' file-format --fix .
 bats_test_function --description 'file-format --fix with an empty name ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'file-format --fix takes no empty name' file-format --fix '' notes.txt
 
