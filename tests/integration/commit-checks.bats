@@ -22,6 +22,25 @@ function setup() {
 
 # endregion Setup
 
+# region Helpers
+
+#######################################
+# Check that a file holds exactly the bytes given, its newlines at the end too,
+# which a read through $(<FILE) would drop.
+#
+# Arguments:
+#   1: The file.
+#   2: Its bytes, with the escapes of printf %b.
+#######################################
+function file_holds() {
+  local -r expected="${BATS_TEST_TMPDIR}/expected-bytes"
+
+  printf '%b' "$2" >"${expected}"
+  cmp -- "${expected}" "$1"
+}
+
+# endregion Helpers
+
 # region Sandbox
 
 @test "git and the script see a scratch home of the test, not the home of the user" {
@@ -1287,7 +1306,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == 0))
   [[ "${stderr}" == 'commit-checks: positions.xml keeps its bytes: .gitattributes marks it -text or binary' ]]
-  [[ "$(<positions.xml)" == $'<points>\r' ]]
+  file_holds positions.xml '<points>\r\n'
 }
 
 @test "--fix reads .gitattributes of the repository of each file, from any folder" {
@@ -1305,8 +1324,8 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == 0))
   [[ "${stderr}" == *'positions.xml keeps its bytes: .gitattributes marks it -text or binary' ]]
-  [[ "$(<"${other}/positions.xml")" == $'<points>\r' ]]
-  [[ "$(<notes.txt)" == 'alpha' ]]
+  file_holds "${other}/positions.xml" '<points>\r\n'
+  file_holds notes.txt 'alpha\n'
 }
 
 @test "--fix brings a file outside any repository to the format" {
@@ -1321,7 +1340,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
 
   # Assert
   ((status == 0))
-  [[ "$(<"${outside}/notes.txt")" == 'alpha' ]]
+  file_holds "${outside}/notes.txt" 'alpha\n'
 }
 
 @test "--fix changes the file of a link, and the link stays" {
@@ -1335,7 +1354,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == 0))
   [[ -L link.txt ]]
-  [[ "$(<target.txt)" == 'alpha' ]]
+  file_holds target.txt 'alpha\n'
 }
 
 @test "--fix takes the extension from the file that a link points at" {
@@ -1349,7 +1368,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == 0))
   [[ "${stderr}" == 'commit-checks: run.txt keeps its bytes: cmd.exe needs its CRLF' ]]
-  [[ "$(<run.bat)" == $'echo off\r' ]]
+  file_holds run.bat 'echo off\r\n'
 }
 
 @test "--fix leaves the time of change of a file in the format" {
@@ -1381,7 +1400,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == CC_ERR_USAGE))
   [[ "${stderr_lines[0]}" == 'commit-checks: cannot read closed.txt: Permission denied' ]]
-  [[ "$(<notes.txt)" == $'alpha\r' ]]
+  file_holds notes.txt 'alpha\r\n'
 }
 
 @test "--fix ends with CC_ERR_USAGE at a file that it cannot write, which keeps its bytes" {
@@ -1395,7 +1414,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == CC_ERR_USAGE))
   [[ "${stderr_lines[0]}" == 'commit-checks: cannot write notes.txt: Permission denied' ]]
-  [[ "$(<notes.txt)" == $'alpha\r' ]]
+  file_holds notes.txt 'alpha\r\n'
 }
 
 @test "--fix ends with CC_ERR_USAGE at a loop of links, and names it" {
@@ -1421,7 +1440,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
 
   # Assert
   ((status == CC_ERR_GIT))
-  [[ "$(<positions.xml)" == $'<points>\r' ]]
+  file_holds positions.xml '<points>\r\n'
 }
 
 @test "--fix changes no file when one name leads to no file" {
@@ -1434,7 +1453,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   # Assert
   ((status == CC_ERR_USAGE))
   [[ "${stderr_lines[0]}" == 'commit-checks: no such file: missing.txt' ]]
-  [[ "$(<notes.txt)" == $'alpha\r' ]]
+  file_holds notes.txt 'alpha\r\n'
 }
 
 @test "--fix brings a file whose name starts with a dash to the format after --" {
@@ -1446,7 +1465,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
 
   # Assert
   ((status == 0))
-  [[ "$(<./-x.txt)" == 'alpha' ]]
+  file_holds ./-x.txt 'alpha\n'
 }
 
 # endregion File format --fix
