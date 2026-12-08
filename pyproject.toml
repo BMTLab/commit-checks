@@ -57,7 +57,7 @@ ignore = [
 "commit-checks.py" = ["implicit-namespace-package", "invalid-module-name"]
 # The unit tests are no package, check with assert as pytest wants,
 # take the values of hypothesis by name, and test the numbers of the limits themselves.
-"tests/unit/*.py" = [
+"tests/unit/**/*.py" = [
   "implicit-namespace-package",
   "assert",
   "boolean-type-hint-positional-argument",
