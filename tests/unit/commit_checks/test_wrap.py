@@ -1,5 +1,6 @@
 """Test how wrap-message breaks the lines of a trailer again, and keeps every other byte."""
 
+import time
 from types import ModuleType
 
 import pytest
@@ -244,6 +245,24 @@ def test_breaks_a_line_rule_should_pass_a_long_line_when_it_holds_a_url(
 
     # Assert
     assert result is False
+
+
+# Regression: best_breaks cost the cube of the tokens, so a trailer of 1000 words took 8 s.
+def test_wrap_trailer_should_break_a_trailer_of_a_thousand_words_within_seconds(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that the cost grows about as the tokens do, not as their cube."""
+    # Arrange
+    lines = ["Why: " + " ".join(["word"] * 1000)]
+
+    # Act
+    start = time.perf_counter()
+    new_lines = commit_checks.wrap_trailer(lines)
+    elapsed = time.perf_counter() - start
+
+    # Assert
+    assert elapsed < 3
+    assert as_one_line(new_lines) == lines[0]
 
 
 def test_wrap_trailer_should_keep_a_code_span_on_one_line_when_it_fits(

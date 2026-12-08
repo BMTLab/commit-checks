@@ -1123,10 +1123,20 @@ def best_breaks(parts: Sequence[tuple[str, str]]) -> list[int]:
     best: dict[int, tuple[tuple[int, int, int, int], list[int]]] = {0: ((0, 0, 0, 0), [])}
 
     for end in range(1, count + 1):
-        for start in range(end):
-            if start not in best or (start > 0 and kinds[start] is None):
+        tail = 0
+        has_break_inside = False
+        # From the last start down, so the width grows by one token at each step.
+        # A line past the limit that holds a place to break is never the best:
+        # a break there leaves fewer characters past the limit, so no longer line need be tried.
+        for start in range(end - 1, -1, -1):
+            if start < end - 1:
+                tail += len(parts[start + 1][0]) + len(parts[start + 1][1])
+                has_break_inside = has_break_inside or kinds[start + 1] is not None
+            width = (0 if start == 0 else len(CONTINUATION_INDENT)) + len(parts[start][1]) + tail
+            if width > LINE_LENGTH_LIMIT and has_break_inside:
+                break
+            if start > 0 and kinds[start] is None:
                 continue
-            width = line_width(parts, start, end)
             excess = max(0, width - LINE_LENGTH_LIMIT)
             room = 0 if end == count or excess else (LINE_LENGTH_LIMIT - width) ** 2
             (excess_sum, plain_count, line_count, room_sum), breaks = best[start]
@@ -1136,7 +1146,8 @@ def best_breaks(parts: Sequence[tuple[str, str]]) -> list[int]:
                 line_count + 1,
                 room_sum + room,
             )
-            if end not in best or cost < best[end][0]:
+            # The smallest start wins a tie, as in a walk from the first start up.
+            if end not in best or cost <= best[end][0]:
                 best[end] = (cost, [*breaks, start] if start > 0 else breaks)
 
     return best[count][1]
