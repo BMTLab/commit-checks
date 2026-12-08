@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning][semver].
   or ends with an article or a possessive: at a pause first, never after an article,
   and never inside a code span or a quoted text that fits in a line.
   It comes first among the hooks of the message, so a session may write each trailer
-  on one line, and `line-length` and `line-ends` pass what it writes.
+  on one line. `line-length` and `line-ends` pass what it writes, apart from a token
+  too long for any line that holds no URL, and an article as the last word of a trailer.
 
 ## [1.3.0] - 2026-12-08
 

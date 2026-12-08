@@ -215,10 +215,10 @@ def test_wrap_trailer_should_keep_each_line_within_the_limit_when_its_words_are_
         ),
     ],
 )
-def test_wrap_trailer_should_break_at_a_pause_when_a_line_breaks_a_rule(
+def test_wrap_trailer_should_lay_out_the_lines_as_git_unfolds_them_when_a_line_breaks_a_rule(
     commit_checks: ModuleType, lines: list[str], expected: list[str]
 ) -> None:
-    """Check a break before a word that opens a phrase, a URL alone, a join, and a tab kept."""
+    """Check a break before a preposition, a URL alone, a join, and an indent of tabs or spaces."""
     # Arrange: the lines of the case.
 
     # Act

@@ -108,22 +108,27 @@ commit-checks file-format --exclude 'tests/fixtures/**'
 commit-checks file-format --fix notes.txt
 ```
 
-- `wrap-message FILE`: each trailer that git parses, in the last paragraph,
-  whose line runs past 72 characters or ends with an article or a possessive,
-  is read as one line, as git unfolds it: each break, with the spaces and tabs
-  at the start of its continued line, as one space,
-  and broken again: each line at most 72 characters, a continued line indented by two,
-  a break at a single space only, at a pause first (after a comma, a semicolon,
-  a colon or the end of a sentence, or before a conjunction, a relative pronoun
-  or a preposition), never after an article or a possessive and never after the key.
+- `wrap-message FILE`: it acts on each trailer that git parses, in the last paragraph,
+  whose line runs past 72 characters and holds no URL, or ends with an article or a possessive.
+  It reads such a trailer as one line, as git unfolds it:
+  each break, with the spaces and tabs at the start of its continued line, as one space.
+  Then it breaks the trailer again: each line at most 72 characters,
+  and a continued line indented by two spaces.
+  A line breaks at a single space only, and at a pause first:
+  after a comma, a semicolon, a colon or the end of a sentence,
+  or before a conjunction, a relative pronoun or a preposition.
+  It never breaks after an article, a possessive or the key.
   A code span or a quoted text stays on one line where it fits;
   a token too long for any line, as a URL, stands alone on its line.
   A trailer whose lines keep the rules keeps its breaks, so a second run changes nothing,
   and so does a trailer whose value ends with an address, as `Co-Authored-By: Name <mail>`:
   GitHub reads one such line for each person.
   The subject, the rest of the body, the comments and the diff below the scissors
-  keep every byte, and so does a key that the config of git does not declare,
-  since git parses no trailer there. It ends with 0, also when it changes the file.
+  keep every byte, and so does a trailer that git does not parse.
+  Two lines that it writes still fail a later hook, since no break can mend them:
+  a token too long for any line that holds no URL, as a long path,
+  and an article as the last word of a trailer.
+  It ends with 0, also when it changes the file.
 - `trailers FILE`: every trailer of the message in FILE
   is one that git parses, and no blank line parts the trailers.
   A paragraph of prose may hold a line such as `Note: x`:
@@ -237,7 +242,8 @@ that `git interpret-trailers --parse` reads from it,
 and `line-length` counts the characters of each line,
 without the spaces at its end, which git drops too.
 The four rules of the lines were patterns of `pygrep` in the config of each repository before;
-on 2896 messages of the repositories of the maintainer they give the same answers as the patterns,
+on the messages that `git log --all` gives in the 32 repositories of the maintainer,
+2922 after the duplicates on 2026-12-08, they refuse the same messages as the patterns,
 which differ only where `pygrep` reads a line that git drops or keeps another way:
 the diff of `--verbose`, which holds no `#`, and a comment that `-m` or `-F` keeps.
 The other commands read the index, which holds what the commit adds:

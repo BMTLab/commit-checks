@@ -34,7 +34,9 @@ How it works:
   with the same exceptions, so --fix removes each fault that the check finds,
   where .gitattributes of the working tree and of the index agree.
   wrap-message breaks the lines of a trailer again where one of them breaks line-length
-  or line-ends, by the same tests, so the hooks after it pass what it writes.
+  or line-ends, by the same tests, so the hooks after it pass what it writes,
+  apart from a token too long for any line that holds no URL,
+  and an article as the last word of a trailer, which no break can mend.
 
 Version: 1.3.0
 """
@@ -2701,7 +2703,9 @@ def message_rules() -> tuple[MessageRule, ...]:
                     f"break each line at a pause, so that none is longer than {LINE_LENGTH_LIMIT}"
                     " characters;"
                 ),
-                "only a line that holds a URL may run past",
+                "only a line that holds a URL may run past;",
+                "commit-checks wrap-message FILE does it for the trailers,",
+                "as its hook does first among the hooks of the message",
             ),
         ),
         MessageRule(

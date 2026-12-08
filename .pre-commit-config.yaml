@@ -13,9 +13,10 @@
 # A repository is pinned to a commit, with its version in a comment,
 # as `pre-commit autoupdate --freeze` writes it;
 # Dependabot moves both together, as it does for the actions.
-# The two local blocks run the commands of this checkout:
-# the first those of the index and of trailers and line-length,
-# the second the rules of the lines of the message, which were patterns of pygrep before.
+# The three local blocks run the commands of this checkout:
+# the first wrap-message, before committed, since it rewrites the message;
+# the second those of the index and of trailers and line-length;
+# the third the rules of the lines of the message, which were patterns of pygrep before.
 
 default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
