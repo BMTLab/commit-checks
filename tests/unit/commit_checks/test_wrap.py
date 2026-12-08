@@ -209,6 +209,25 @@ def test_wrap_trailer_should_break_at_a_pause_when_a_line_breaks_a_rule(
     assert new_lines == expected
 
 
+# Regression: wrap-message broke a trailer again whose long line held a URL,
+# though line-length passes such a line, so a trailer that kept every rule changed.
+def test_breaks_a_line_rule_should_pass_a_long_line_when_it_holds_a_url(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that a trailer passes where line-length and line-ends pass it."""
+    # Arrange
+    lines = [
+        "See: the run of CI, as https://github.com/BMTLab/commit-checks/actions/runs/48160740257",
+        "  shows it.",
+    ]
+
+    # Act
+    result = commit_checks.breaks_a_line_rule(lines)
+
+    # Assert
+    assert result is False
+
+
 def test_wrap_trailer_should_keep_a_code_span_on_one_line_when_it_fits(
     commit_checks: ModuleType,
 ) -> None:

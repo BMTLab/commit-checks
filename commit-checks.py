@@ -1196,10 +1196,13 @@ def breaks_a_line_rule(lines: Sequence[str]) -> bool:
     Returns
     -------
     bool
-        True when one of them breaks a rule that line-length or line-ends holds.
+        True when one of them breaks a rule that line-length or line-ends holds,
+        by the same tests: a long line that holds a URL passes, as line-length passes it.
     """
     return any(
-        len(line) > LINE_LENGTH_LIMIT or LINE_END_WORD_PATTERN.search(line) for line in lines
+        (len(line) > LINE_LENGTH_LIMIT and not URL_PATTERN.search(line))
+        or LINE_END_WORD_PATTERN.search(line)
+        for line in lines
     )
 
 
