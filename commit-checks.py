@@ -1201,7 +1201,9 @@ def references_to(
     globs = [*REFERENCE_EXCLUDES, *options.excludes]
     pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in globs)]
     pattern = ere_pattern(name, is_dot_after=is_dot_after)
-    arguments = ["grep", "--cached", "-I", "-n", "-z", "-E", "-e", pattern]
+    # --full-name prints each path from the top, as staged_moves gives it,
+    # where git grep would print it from the current folder, as ../README.md.
+    arguments = ["grep", "--cached", "--full-name", "-I", "-n", "-z", "-E", "-e", pattern]
     output = run_git([*arguments, "--", *pathspecs], accepted=GIT_GREP_NO_MATCH)
 
     # With -z, each match is PATH NUL LINE NUL TEXT, and a newline ends it.
@@ -1246,7 +1248,9 @@ def check_references(options: ReferenceOptions) -> list[str]:
     if not moves:
         return []
 
-    indexed_paths = set(git_fields(["ls-files", "-z", ":/"]))
+    # --full-name prints each path from the top, where git ls-files would print it
+    # from the current folder, as ../bin/tool.sh.
+    indexed_paths = set(git_fields(["ls-files", "--full-name", "-z", ":/"]))
     indexed_names = {PurePosixPath(path).name for path in indexed_paths}
     findings: list[str] = []
     # A line that names the old path also names its file name: it counts once per move.

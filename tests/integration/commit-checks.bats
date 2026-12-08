@@ -707,6 +707,42 @@ bats_test_function --description 'a path after the variable HOME of make names a
   [[ -z "${output}" ]]
 }
 
+# Regression: from a folder, git grep printed ../README.md, and references read it from the top,
+# so a file that took an extension failed as a mention of its old path.
+@test "from a folder, a file that takes an extension keeps its name in references" {
+  # Arrange
+  commit_files 'bin/tool' 'Tool.' 'README.md' 'Run bin/tool.sh.'
+  git mv -- bin/tool bin/tool.sh
+  mkdir -- folder
+  cd -- folder || return
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+# Regression: from a folder, --variable matched no folder of ../modules/m/tests/x.bats,
+# so a path after its variable passed as a path of the home.
+# shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
+@test "from a folder, a path after a variable of --variable still names the old path" {
+  # Arrange
+  commit_files 'modules/m/home/.toolrc' 'Settings.' \
+    'modules/m/tests/x.bats' 'cat "${HOME}/.toolrc"'
+  git mv -- modules/m/home/.toolrc modules/m/home/.toolconf
+  mkdir -- folder
+  cd -- folder || return
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --variable 'HOME=modules/*/home'
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'modules/m/tests/x.bats:1: names .toolrc, which this commit renames to modules/m/home/.toolconf' ]]
+}
+
 @test "CHANGELOG.md may name the old path" {
   # Arrange
   commit_files 'old.md' 'Old.' 'CHANGELOG.md' 'Renamed old.md to new.md.'
