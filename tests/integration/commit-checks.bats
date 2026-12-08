@@ -1492,6 +1492,7 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   file_holds .git/info/exclude 'alpha\n'
 }
 
+# Regression: --fix said "no such file" for a pipe, a folder or a device, which exists.
 @test "--fix names a pipe as no regular file, and never waits to read it" {
   # Arrange
   mkfifo -- pipe
