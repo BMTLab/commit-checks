@@ -44,7 +44,7 @@ How it works:
   so that a commit leads to its session, and the transcript to the request behind it.
   The terminal of the user and a commit on GitHub set no such variable, and get no line.
 
-Version: 1.4.0
+Version: 1.5.0
 """
 
 # Python 3.13 and older evaluate annotations when a def runs,
@@ -75,7 +75,7 @@ if TYPE_CHECKING:
 # region Constants
 
 PROGRAM: Final = "commit-checks"
-VERSION: Final = "1.4.0"
+VERSION: Final = "1.5.0"
 
 CC_ERR_USAGE: Final = 10
 CC_ERR_TRAILERS: Final = 20

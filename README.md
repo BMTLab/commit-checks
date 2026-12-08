@@ -73,7 +73,7 @@ A repository takes the hooks in its `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/BMTLab/commit-checks
-    rev: v1.4.0
+    rev: v1.5.0
     hooks:
       - id: wrap-message
       - id: add-session-trailer
