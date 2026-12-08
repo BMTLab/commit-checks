@@ -135,6 +135,8 @@ VARIABLE_BEFORE_SLASH_PATTERN: Final = re.compile(
 )
 # The variable of the home folder, which ~/ at the start of a path stands for too.
 HOME_VARIABLE: Final = "HOME"
+# The ID of a git object: SHA-1 or SHA-256, in hex.
+OBJECT_ID_PATTERN: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # A part of a glob that holds one of these characters is a wildcard, as fnmatch reads it.
 WILDCARD_PATTERN: Final = re.compile(r"[*?\[]")
 # The options of references, with what to do when one has no value.
@@ -279,7 +281,14 @@ def run_git(arguments: Sequence[str], stdin: bytes = b"", accepted: int = 0) -> 
     ------
     GitError
         When git is missing, fails or hangs.
+    ValueError
+        When arguments is empty.
     """
+    if not arguments:
+        message = f"arguments must name a git command, not {arguments!r}"
+
+        raise ValueError(message)
+
     executable = shutil.which("git")
 
     if executable is None:
@@ -321,7 +330,17 @@ def git_fields(arguments: Sequence[str]) -> list[str]:
     -------
     list[str]
         The fields, without the empty one after the last NUL.
+
+    Raises
+    ------
+    ValueError
+        When arguments is empty.
     """
+    if not arguments:
+        message = f"arguments must name a git command, not {arguments!r}"
+
+        raise ValueError(message)
+
     output = run_git(arguments).decode("utf-8", errors="surrogateescape")
 
     return [field for field in output.split("\0") if field]
@@ -770,7 +789,17 @@ def ere_pattern(name: str, *, is_dot_after: bool = True) -> str:
     -------
     str
         An extended regular expression for ``git grep -E``.
+
+    Raises
+    ------
+    ValueError
+        When name is empty.
     """
+    if not name:
+        message = f"name must hold a path or a name, not {name!r}"
+
+        raise ValueError(message)
+
     # Python 3.11 and older take no backslash inside the braces of an f-string.
     escaped = ERE_SPECIAL_PATTERN.sub(r"\\\1", name)
     after = NAME_AFTER if is_dot_after else NAME_AFTER_WITHOUT_DOT
@@ -848,7 +877,19 @@ def folder_of_variable(folder_glob: str, file_path: str) -> str | None:
     -------
     str | None
         The folder, or None where the folders of the file do not match the glob.
+
+    Raises
+    ------
+    ValueError
+        When folder_glob or file_path is empty.
     """
+    if not folder_glob or not file_path:
+        message = (
+            f"folder_glob and file_path must hold paths, not {folder_glob!r} and {file_path!r}"
+        )
+
+        raise ValueError(message)
+
     glob_parts = folder_glob.split("/")
     folders = file_path.split("/")[:-1]
     wildcards = [place for place, part in enumerate(glob_parts) if WILDCARD_PATTERN.search(part)]
@@ -881,7 +922,17 @@ def folders_of_variables(variables: Sequence[FolderVariable], file_path: str) ->
     -------
     dict[str, str]
         The folder of each variable whose glob the folders of the file match.
+
+    Raises
+    ------
+    ValueError
+        When file_path is empty.
     """
+    if not file_path:
+        message = f"file_path must hold a path, not {file_path!r}"
+
+        raise ValueError(message)
+
     return {
         variable.name: folder
         for variable in variables
@@ -912,7 +963,20 @@ def paths_of_variables(
     list[str]
         For each slash before the name that a known variable stands right before,
         the folder of the variable joined with the rest of the path, normalized.
+
+    Raises
+    ------
+    ValueError
+        When head, start and end are no places of text in their order.
     """
+    if not 0 <= head <= start <= end <= len(text):
+        message = (
+            "head, start and end must be places of text in order,"
+            f" not {head}, {start} and {end} of {len(text)}"
+        )
+
+        raise ValueError(message)
+
     if not variable_folders:
         return []
 
@@ -943,7 +1007,17 @@ def variable_before_slash(text: str, slash: int) -> str | None:
         The name, as NAME of ``${NAME}/``, ``$NAME/``, ``$(NAME)/`` or ``{NAME}/``,
         and HOME for a ``~/`` that opens a path, as the shell reads it;
         None where no slash stands at the place, or no variable stands before it.
+
+    Raises
+    ------
+    ValueError
+        When slash is no place of text.
     """
+    if not 0 <= slash < len(text):
+        message = f"slash must be a place of text, not {slash} of {len(text)}"
+
+        raise ValueError(message)
+
     if text[slash] != "/":
         return None
 
@@ -993,7 +1067,17 @@ def ends_an_indexed_path(
         True where a slash stands before the name, and the path that it ends
         is a path of the index, as a whole, from any slash before the name on,
         or after a variable of --variable, from the folder of the variable.
+
+    Raises
+    ------
+    ValueError
+        When name is empty, or does not stand in text at start.
     """
+    if not name or start < 0 or not text.startswith(name, start):
+        message = f"name must stand in text at start, not {name!r} at {start}"
+
+        raise ValueError(message)
+
     if start == 0 or text[start - 1] != "/":
         return False
 
@@ -1053,7 +1137,17 @@ def names_it_alone(
     -------
     bool
         True when one place of the name in the line is no end of a path of the index.
+
+    Raises
+    ------
+    ValueError
+        When name is empty.
     """
+    if not name:
+        message = f"name must hold a path or a name, not {name!r}"
+
+        raise ValueError(message)
+
     after = PYTHON_NAME_AFTER if is_dot_after else PYTHON_NAME_AFTER_WITHOUT_DOT
     pattern = re.compile(f"{PYTHON_NAME_BEFORE}{re.escape(name)}{after}")
 
@@ -1092,7 +1186,17 @@ def references_to(
     -------
     list[str]
         One finding per line, as ``FILE:LINE: ...``.
+
+    Raises
+    ------
+    ValueError
+        When name is empty.
     """
+    if not name:
+        message = f"name must hold a path or a name, not {name!r}"
+
+        raise ValueError(message)
+
     globs = [*REFERENCE_EXCLUDES, *options.excludes]
     pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in globs)]
     pattern = ere_pattern(name, is_dot_after=is_dot_after)
@@ -1179,7 +1283,17 @@ def is_temporary(path: str) -> bool:
     -------
     bool
         True when its file name matches one of TEMPORARY_PATTERNS.
+
+    Raises
+    ------
+    ValueError
+        When path is empty.
     """
+    if not path:
+        message = f"path must hold a path, not {path!r}"
+
+        raise ValueError(message)
+
     name = PurePosixPath(path).name
 
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in TEMPORARY_PATTERNS)
@@ -1235,7 +1349,17 @@ def staged_files(excludes: Sequence[str]) -> list[StagedFile]:
     list[StagedFile]
         Each file and program that the commit adds, copies or changes,
         but no link, no submodule, and no file that only moves or changes its mode.
+
+    Raises
+    ------
+    ValueError
+        When a glob of excludes is empty, which git reads as every file.
     """
+    if not all(excludes):
+        message = f"excludes must hold globs, not {list(excludes)!r}"
+
+        raise ValueError(message)
+
     # -M finds renames and no copies, even where diff.renames asks for copies,
     # so a copy comes as a new file, which the check reads.
     arguments = ["diff", "--cached", "--raw", "-z", "--no-abbrev", "-M", "--diff-filter=AMRT"]
@@ -1273,7 +1397,17 @@ def text_unset_flags(command: Sequence[str], paths: Sequence[str]) -> list[bool]
     -------
     list[bool]
         For each path, whether its attribute text is unset.
+
+    Raises
+    ------
+    ValueError
+        When command is empty.
     """
+    if not command:
+        message = f"command must name a git command, not {command!r}"
+
+        raise ValueError(message)
+
     stdin = "".join(f"{path}\0" for path in paths).encode("utf-8", errors="surrogateescape")
     output = run_git([*command, "-z", "--stdin", "text"], stdin=stdin)
 
@@ -1318,7 +1452,17 @@ def staged_contents(object_ids: Sequence[str]) -> list[bytes]:
     -------
     list[bytes]
         The bytes of each blob, in the order of the IDs.
+
+    Raises
+    ------
+    ValueError
+        When an ID is no ID of a git object.
     """
+    if not all(OBJECT_ID_PATTERN.fullmatch(object_id) for object_id in object_ids):
+        message = f"object_ids must hold IDs of git objects, not {list(object_ids)!r}"
+
+        raise ValueError(message)
+
     if not object_ids:
         return []
 
@@ -1377,7 +1521,17 @@ def lines_phrase(numbers: Sequence[int]) -> str:
     -------
     str
         Such as ``line 4``, or ``12 lines, the first is line 1``.
+
+    Raises
+    ------
+    ValueError
+        When numbers is empty, or holds a number below 1.
     """
+    if not numbers or min(numbers) < 1:
+        message = f"numbers must hold numbers of lines, from 1, not {list(numbers)!r}"
+
+        raise ValueError(message)
+
     if len(numbers) == 1:
         return f"line {numbers[0]}"
 
@@ -1551,7 +1705,17 @@ def check_file_format(excludes: Sequence[str]) -> list[str]:
     -------
     list[str]
         One finding per file and fault, as ``PATH: FAULT``.
+
+    Raises
+    ------
+    ValueError
+        When a glob of excludes is empty, which git reads as every file.
     """
+    if not all(excludes):
+        message = f"excludes must hold globs, not {list(excludes)!r}"
+
+        raise ValueError(message)
+
     files = staged_files(excludes)
     unset_paths = unset_text_paths([file.path for file in files])
     # .gitattributes keeps such a file byte for byte, so git needs to read no blob of it.
@@ -1583,7 +1747,14 @@ def read_named_file(name: str) -> tuple[Path, bytes]:
     ------
     UsageError
         When the name leads to no file, or to a file that cannot be read.
+    ValueError
+        When name is empty.
     """
+    if not name:
+        message = f"name must hold the name of a file, not {name!r}"
+
+        raise ValueError(message)
+
     # Path.resolve of Python 3.12 and older raises RuntimeError at a loop of links,
     # where realpath leaves the loop to the stat below, which names it.
     target = Path(os.path.realpath(name))
@@ -1625,7 +1796,17 @@ def is_in_a_repository(folder: Path) -> bool:
     -------
     bool
         True where git would find a repository, as it looks for one upward.
+
+    Raises
+    ------
+    ValueError
+        When folder is no absolute path.
     """
+    if not folder.is_absolute():
+        message = f"folder must be an absolute path, not {folder}"
+
+        raise ValueError(message)
+
     return any((parent / ".git").exists() for parent in (folder, *folder.parents))
 
 
@@ -1641,7 +1822,17 @@ def unset_text_targets(targets: Sequence[Path]) -> set[Path]:
     -------
     set[Path]
         Those whose attribute text is unset.
+
+    Raises
+    ------
+    ValueError
+        When a target is no absolute path.
     """
+    if not all(target.is_absolute() for target in targets):
+        message = f"targets must hold absolute paths, not {[str(target) for target in targets]!r}"
+
+        raise ValueError(message)
+
     folders: dict[Path, list[Path]] = {}
 
     for target in targets:
@@ -1677,7 +1868,17 @@ def fix_file_format(names: Sequence[str]) -> list[str]:
     -------
     list[str]
         A line for each file that keeps its bytes, with the reason.
+
+    Raises
+    ------
+    ValueError
+        When names is empty, or holds an empty name.
     """
+    if not names or not all(names):
+        message = f"names must hold names of files, not {list(names)!r}"
+
+        raise ValueError(message)
+
     files = [read_named_file(name) for name in names]
     unset_targets = unset_text_targets([target for target, _ in files])
     kept: list[str] = []
@@ -1712,7 +1913,14 @@ def write_named_file(name: str, target: Path, content: bytes) -> None:
     ------
     UsageError
         When the file cannot be written.
+    ValueError
+        When target is no absolute path.
     """
+    if not target.is_absolute():
+        message = f"target must be an absolute path, not {target}"
+
+        raise ValueError(message)
+
     # A write in place keeps the mode, the owner and each hard link of the file.
     try:
         target.write_bytes(content)
@@ -1850,7 +2058,14 @@ def split_option(
     ------
     UsageError
         When the option is unknown, or has no value or an empty one.
+    ValueError
+        When position is no place of arguments.
     """
+    if not 0 <= position < len(arguments):
+        message = f"position must be a place of arguments, not {position} of {len(arguments)}"
+
+        raise ValueError(message)
+
     option, has_equals_sign, value = arguments[position].partition("=")
 
     if option not in options:
@@ -2073,12 +2288,18 @@ def command_fix_file_format(arguments: Sequence[str]) -> int:
     Raises
     ------
     UsageError
-        When the command line names no file.
+        When the command line names no file, or an empty name.
     """
     names = arguments[1:] if arguments[:1] == ["--"] else arguments
 
     if not names:
         message = "file-format --fix needs the files to bring to the format"
+
+        raise UsageError(message)
+
+    # An empty name, as from an unset variable, is a slip of the caller.
+    if not all(names):
+        message = "file-format --fix takes no empty name of a file"
 
         raise UsageError(message)
 

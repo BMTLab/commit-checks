@@ -1508,6 +1508,8 @@ bats_test_function --description 'file-format --fix without a file ends with CC_
   -- a_wrong_command_line_ends_with_usage 'file-format --fix needs the files' file-format --fix
 bats_test_function --description 'file-format --fix with a folder ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'no such file: .' file-format --fix .
+bats_test_function --description 'file-format --fix with an empty name ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'file-format --fix takes no empty name' file-format --fix '' notes.txt
 
 @test "outside a repository, a check ends with CC_ERR_GIT" {
   # Arrange
