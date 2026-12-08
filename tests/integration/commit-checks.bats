@@ -54,7 +54,7 @@ function file_holds() {
   [[ "${output}" == "${BATS_TEST_TMPDIR}/home"$'\n'"${BATS_TEST_TMPDIR}/home/.config" ]]
 }
 
-@test "no variable of git, of the locale or of color from the shell reaches a test" {
+@test "no variable of git, of the locale, of color or of a session from the shell reaches a test" {
   # Arrange
   local name
   local -a leaked=()
@@ -67,7 +67,7 @@ function file_holds() {
   for name in "${lines[@]}"; do
     case "${name}" in
       GIT_CONFIG_GLOBAL | GIT_CONFIG_NOSYSTEM) ;;
-      GIT_* | LC_* | NO_COLOR) leaked+=("${name}") ;;
+      GIT_* | LC_* | NO_COLOR | CLAUDE_CODE_SESSION_ID) leaked+=("${name}") ;;
       *) ;;
     esac
   done
@@ -654,6 +654,137 @@ readonly LONG_TRAILER='Why: the parser of the configuration lost the last line o
 }
 
 # endregion Wrap
+
+# region Session
+
+# The UUIDs of two sessions of Claude Code, as the variable of the shell of an agent holds them.
+readonly SESSION_ID='6a3cc73a-b5d0-468d-b6a3-bd8e4847ba6a'
+readonly SECOND_SESSION_ID='0b238743-681a-4129-8c6d-1216dd29416e'
+readonly AUTHOR='Co-Authored-By: Claude <noreply@anthropic.com>'
+
+#######################################
+# Make a commit-msg hook of git that adds the trailer, then checks the trailers,
+# as pre-commit runs them.
+#
+# Globals:
+#   REPOSITORY: The repository of the test.
+#######################################
+function install_session_hook() {
+  local -r hook="${REPOSITORY}/.git/hooks/commit-msg"
+
+  # shellcheck disable=SC2016 # The hook expands its own arguments when git runs it.
+  printf '#!/bin/sh\nset -e\n"$0.checks" add-session-trailer "$1"\n"$0.checks" trailers "$1"\n' >"${hook}"
+  ln -s -- "${COMMIT_CHECKS}" "${hook}.checks"
+  chmod +x -- "${hook}"
+}
+
+@test "add-session-trailer adds Session before Co-Authored-By where a session of Claude Code commits" {
+  # Arrange
+  local message
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.' "${AUTHOR}")"
+
+  # Act
+  CLAUDE_CODE_SESSION_ID="${SESSION_ID}" GIT_EDITOR=: run --separate-stderr \
+    "${COMMIT_CHECKS}" add-session-trailer "${message}"
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == "commit-checks: added Session: ${SESSION_ID}" ]]
+  file_holds "${message}" "Fix the parser\n\nWhy: a reason.\nSession: ${SESSION_ID}\n${AUTHOR}\n"
+}
+
+#######################################
+# Check that add-session-trailer leaves a message as it is, byte for byte,
+# where no session of Claude Code makes the commit.
+#
+# Arguments:
+#   1: The value of CLAUDE_CODE_SESSION_ID, or unset for none.
+#######################################
+function no_session_leaves_the_message_as_it_is() {
+  # Arrange
+  local message
+  local -r copy="${BATS_TEST_TMPDIR}/copy"
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.')"
+  cp -- "${message}" "${copy}"
+  if [[ "$1" != 'unset' ]]; then
+    export CLAUDE_CODE_SESSION_ID="$1"
+  fi
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" add-session-trailer "${message}"
+
+  # Assert
+  ((status == 0))
+  [[ -z "${stderr}" ]]
+  cmp -- "${copy}" "${message}"
+}
+
+bats_test_function --description 'add-session-trailer leaves the message as it is where the variable is unset' \
+  -- no_session_leaves_the_message_as_it_is unset
+bats_test_function --description 'add-session-trailer leaves the message as it is where the variable holds no UUID' \
+  -- no_session_leaves_the_message_as_it_is 'local_f169a4b6-55e7-4de2-a986-5823412e226d'
+
+@test "a commit-msg hook of git with add-session-trailer commits the Session of the session" {
+  # Arrange
+  local message
+  local committed
+  local session
+
+  install_session_hook
+  printf 'readme\n' >README.md
+  git add -- README.md
+  message="$(write_message 'Add the readme' '' 'Why: a reason.' "${AUTHOR}")"
+
+  # Act
+  CLAUDE_CODE_SESSION_ID="${SESSION_ID}" run --separate-stderr git commit -q -F "${message}"
+
+  # Assert
+  ((status == 0))
+  committed="$(git log -1 --format=%B)"
+  [[ "${committed}" == $'Add the readme\n\nWhy: a reason.\nSession: '"${SESSION_ID}"$'\n'"${AUTHOR}" ]]
+  session="$(git log -1 --format='%(trailers:key=Session,valueonly)')"
+  [[ "${session}" == "${SESSION_ID}" ]]
+}
+
+@test "an amend of a second session keeps the Session of the first and adds its own" {
+  # Arrange: a commit of the first session.
+  local message
+  local committed
+
+  install_session_hook
+  printf 'readme\n' >README.md
+  git add -- README.md
+  message="$(write_message 'Add the readme' '' 'Why: a reason.' "${AUTHOR}")"
+  CLAUDE_CODE_SESSION_ID="${SESSION_ID}" git commit -q -F "${message}"
+
+  # Act
+  CLAUDE_CODE_SESSION_ID="${SECOND_SESSION_ID}" run --separate-stderr git commit -q --amend --no-edit
+
+  # Assert
+  ((status == 0))
+  committed="$(git log -1 --format=%B)"
+  [[ "${committed}" == $'Add the readme\n\nWhy: a reason.\nSession: '"${SESSION_ID}"$'\nSession: '"${SECOND_SESSION_ID}"$'\n'"${AUTHOR}" ]]
+}
+
+@test "add-session-trailer ends with CC_ERR_USAGE at a message file that it cannot write" {
+  # Arrange
+  local message
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.')"
+  chmod 444 -- "${message}"
+
+  # Act
+  CLAUDE_CODE_SESSION_ID="${SESSION_ID}" GIT_EDITOR=: run --separate-stderr \
+    "${COMMIT_CHECKS}" add-session-trailer "${message}"
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == "commit-checks: cannot write the message file ${message}: Permission denied" ]]
+}
+
+# endregion Session
 
 # region References
 
@@ -1796,6 +1927,8 @@ bats_test_function --description 'wrap-message without a file ends with CC_ERR_U
   -- a_wrong_command_line_ends_with_usage 'wrap-message takes one file' wrap-message
 bats_test_function --description 'wrap-message with a message file that is missing ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'cannot read the message file missing-message' wrap-message missing-message
+bats_test_function --description 'add-session-trailer without a file ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'add-session-trailer takes one file' add-session-trailer
 bats_test_function --description 'line-length without a file ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'line-length takes one file' line-length
 bats_test_function --description '--exclude without a glob ends with CC_ERR_USAGE' \

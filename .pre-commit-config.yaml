@@ -42,6 +42,11 @@ repos:
         entry: ./commit-checks.py wrap-message
         language: script
         stages: [commit-msg]
+      - id: add-session-trailer
+        name: add the Session trailer of the session of Claude Code
+        entry: ./commit-checks.py add-session-trailer
+        language: script
+        stages: [commit-msg]
 
   # The message: the rules of committed.toml.
   # Without --fixup and --wip, the defaults of the hook,

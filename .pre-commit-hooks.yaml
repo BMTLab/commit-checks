@@ -14,6 +14,15 @@
   language: script
   stages: [commit-msg]
 
+# It writes the file of the message too, so it stands before the checks,
+# which read the trailer that it adds.
+- id: add-session-trailer
+  name: add the Session trailer of the session of Claude Code
+  description: Add Session with the UUID of CLAUDE_CODE_SESSION_ID before the trailers that name a person, where a session of Claude Code makes the commit; nothing where the variable is unset.
+  entry: commit-checks.py add-session-trailer
+  language: script
+  stages: [commit-msg]
+
 - id: trailers
   name: git parses every trailer of the message
   description: Every trailer of the message is one that git parses, in one block at the end.

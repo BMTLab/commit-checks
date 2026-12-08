@@ -80,7 +80,7 @@ read_exit_codes
 #   XDG_RUNTIME_DIR, TMPDIR, PATH: Exported for the scratch home.
 #   GIT_*: Unset, then GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM exported,
 #     so that git reads no config but that of the test repository.
-#   LC_*, NO_COLOR: Unset.
+#   LC_*, NO_COLOR, CLAUDE_CODE_SESSION_ID: Unset.
 #   LANG, TZ: Exported as C.UTF-8 and UTC.
 #   BATS_killer_pid: Set as a global, from the local of bats.
 #######################################
@@ -107,8 +107,9 @@ function sandbox_setup() {
   # GIT_CONFIG_GLOBAL wins over HOME, where the environment of the user sets it.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   # A desktop session may set an LC_* apart from LANG, such as a German LC_TIME,
-  # and the shell of an agent exports NO_COLOR.
-  unset "${!LC_@}" NO_COLOR
+  # and the shell of an agent exports NO_COLOR, and the UUID of its session,
+  # which add-session-trailer writes into each message.
+  unset "${!LC_@}" NO_COLOR CLAUDE_CODE_SESSION_ID
   export LANG=C.UTF-8 TZ=UTC
 
   mkdir -p -- "${FAKE_HOME}" "${FAKE_BIN}"

@@ -4,8 +4,10 @@
 Usage: commit-checks COMMAND [ARGUMENT...]
 Effects: the checks read the index and the message of a commit, and change neither;
   file-format --fix changes the files that it names, in place,
-  and wrap-message the file of the message, and nothing else.
+  and wrap-message and add-session-trailer the file of the message, and nothing else.
 Dependencies: git 2.28 or newer, for --no-relative, and Python 3.10 or newer as python3.
+Settings: CLAUDE_CODE_SESSION_ID, which Claude Code sets in the shell of each session:
+  add-session-trailer writes the UUID that it holds, and adds nothing where it is unset.
 Exit codes:
   0 success,
   10 CC_ERR_USAGE,
@@ -37,6 +39,10 @@ How it works:
   or line-ends, by the same tests, so the hooks after it pass what it writes,
   apart from a token too long for any line that holds no URL,
   and an article as the last word of a trailer, which no break can mend.
+  add-session-trailer adds Session: and the UUID of the session of Claude Code
+  that makes the commit, before the trailers that name a person, as Co-Authored-By,
+  so that a commit leads to its session, and the transcript to the request behind it.
+  The terminal of the user and a commit on GitHub set no such variable, and get no line.
 
 Version: 1.4.0
 """
@@ -102,6 +108,15 @@ COMMENT_CHARACTER: Final = "#"
 COMMENT_SETTINGS: Final = r"^(core\.commentstring|core\.commentchar|commit\.cleanup)$"
 # git sets GIT_EDITOR to this for the hooks of a commit that opens no editor, as -m and -F do.
 NO_EDITOR: Final = ":"
+# Claude Code sets this in the shell of each of its sessions: the UUID that names
+# the transcript of the session, which add-session-trailer writes into a message.
+SESSION_VARIABLE: Final = "CLAUDE_CODE_SESSION_ID"
+SESSION_KEY: Final = "Session"
+SESSION_ID_PATTERN: Final = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+# The trailers that name a person end the block, as the attribution of a session asks.
+ATTRIBUTION_KEYS: Final = frozenset({"co-authored-by", "signed-off-by"})
 # The longest line of a message, in characters:
 # git log indents each line by four spaces, and 72 of them still fit in 80 columns.
 LINE_LENGTH_LIMIT: Final = 72
@@ -335,6 +350,11 @@ Commands:
                        where one runs past {LINE_LENGTH_LIMIT} characters or ends with an article:
                        at a pause first, never after an article or a possessive,
                        and never inside a code span or a quoted text that fits in a line.
+  add-session-trailer FILE
+                       Add Session: and the UUID of {SESSION_VARIABLE} to the trailers
+                       of the message in FILE, in place, before the trailers that name a person,
+                       as Co-Authored-By; nothing where the variable holds no UUID,
+                       or a trailer names that session already.
   trailers FILE        Every trailer of the commit message in FILE is one that git parses,
                        and no blank line parts the trailers.
   line-length FILE     No line of the message in FILE runs past {LINE_LENGTH_LIMIT} characters,
@@ -369,6 +389,10 @@ Commands:
                        A link stays, and the file that it points at changes.
   --help               Print this help.
   --version            Print the version.
+
+Settings:
+  {SESSION_VARIABLE}  The UUID of the session of Claude Code, which Claude Code sets
+                          in the shell of each session; add-session-trailer writes it.
 
 Exit codes:
   0   success
@@ -1383,6 +1407,206 @@ def wrap_message(message: Path) -> list[str]:
 
 
 # endregion Wrap
+
+# region Session
+
+
+def session_id_of(environment: Mapping[str, str]) -> str | None:
+    """Return the UUID of the session of Claude Code that makes the commit, where one does.
+
+    Parameters
+    ----------
+    environment
+        The environment of the hook, as os.environ.
+
+    Returns
+    -------
+    str | None
+        The value of CLAUDE_CODE_SESSION_ID where it is a UUID in lower case;
+        None where it is unset, empty or no UUID, as in the terminal of the user.
+    """
+    value = environment.get(SESSION_VARIABLE, "")
+
+    return value if SESSION_ID_PATTERN.fullmatch(value) else None
+
+
+def names_the_session(paragraph: Sequence[str], session_id: str) -> bool:
+    """Tell whether a paragraph of trailers holds a Session trailer that names a session.
+
+    Parameters
+    ----------
+    paragraph
+        The lines of the last paragraph of the message.
+    session_id
+        The UUID of the session, in lower case.
+
+    Returns
+    -------
+    bool
+        True where a line reads Session: and that UUID, with the key in any case.
+
+    Raises
+    ------
+    ValueError
+        When session_id is no UUID in lower case.
+    """
+    if not SESSION_ID_PATTERN.fullmatch(session_id):
+        message = f"session_id: no UUID in lower case: {session_id!r}"
+
+        raise ValueError(message)
+
+    return any(
+        TRAILER_LINE_PATTERN.match(line)
+        and trailer_key(line) == SESSION_KEY.lower()
+        and line.split(":", 1)[1].strip() == session_id
+        for line in paragraph
+    )
+
+
+def session_line_number(paragraph: Sequence[tuple[int, str]]) -> int:
+    """Return the number of the line before which Session goes in a paragraph of trailers.
+
+    Parameters
+    ----------
+    paragraph
+        The last paragraph of the message, each line with its number in the file.
+
+    Returns
+    -------
+    int
+        The number of the first line of the trailers that name a person at the end
+        of the paragraph, as Co-Authored-By, so that they stay last;
+        where none stands there, the number after the last line of the paragraph.
+
+    Raises
+    ------
+    ValueError
+        When paragraph holds no line.
+    """
+    if not paragraph:
+        message = f"paragraph: no line: {paragraph!r}"
+
+        raise ValueError(message)
+
+    first = len(paragraph)
+
+    # From the last line up, past each trailer that names a person and the lines it goes on.
+    for index in range(len(paragraph) - 1, -1, -1):
+        line = paragraph[index][1]
+
+        if is_continuation(line):
+            continue
+        if not (TRAILER_LINE_PATTERN.match(line) and trailer_key(line) in ATTRIBUTION_KEYS):
+            break
+        first = index
+
+    return paragraph[first][0] if first < len(paragraph) else paragraph[-1][0] + 1
+
+
+def add_session_text(text: str, comments: Comments, session_id: str) -> str | None:
+    """Add Session: and the UUID of a session to the trailers of a message.
+
+    Parameters
+    ----------
+    text
+        The message as the hook reads it, comments and the diff of --verbose included.
+    comments
+        How git marks the comments, and whether it drops them.
+    session_id
+        The UUID of the session, in lower case.
+
+    Returns
+    -------
+    str | None
+        The message with the trailer, each other byte where it was;
+        None where a trailer names the session already,
+        or where the message holds no line, which git refuses anyway.
+
+    Raises
+    ------
+    ValueError
+        When session_id is no UUID in lower case.
+    """
+    if not SESSION_ID_PATTERN.fullmatch(session_id):
+        message = f"session_id: no UUID in lower case: {session_id!r}"
+
+        raise ValueError(message)
+
+    lines = message_lines(text, comments)
+    filled = [number for number, line in lines if line]
+
+    if not filled:
+        return None
+
+    paragraph = last_paragraph(lines)
+    trailers, heads = trailer_share([line for _, line in paragraph])
+    trailer = f"{SESSION_KEY}: {session_id}"
+
+    # The test of check_trailers: a paragraph of trailers holds as many trailers as other lines,
+    # so a block that git cannot parse still takes the line, and its finding stays as it was.
+    if trailers and trailers >= heads - trailers:
+        if names_the_session([line for _, line in paragraph], session_id):
+            return None
+
+        number = session_line_number(paragraph)
+        new_lines = [trailer]
+    else:
+        number = filled[-1] + 1
+        new_lines = ["", trailer]
+
+    raw_lines = text.split("\n")
+    # The new lines end as the line above them does, with a carriage return or without.
+    ending = "\r" if raw_lines[number - 2].endswith("\r") else ""
+    raw_lines[number - 1 : number - 1] = [f"{line}{ending}" for line in new_lines]
+
+    return "\n".join(raw_lines)
+
+
+def add_session_trailer(message: Path, session_id: str) -> bool:
+    """Add Session: and the UUID of a session to the trailers of a message file, in place.
+
+    Parameters
+    ----------
+    message
+        The file of the commit message, as the commit-msg hook gets it.
+    session_id
+        The UUID of the session, in lower case.
+
+    Returns
+    -------
+    bool
+        True where the file changed; False where a trailer names the session already.
+
+    Raises
+    ------
+    ValueError
+        When session_id is no UUID in lower case.
+    UsageError
+        When the file cannot be read or written.
+    """
+    if not SESSION_ID_PATTERN.fullmatch(session_id):
+        problem = f"session_id: no UUID in lower case: {session_id!r}"
+
+        raise ValueError(problem)
+
+    # Each byte that is no UTF-8 goes back as it was.
+    text = read_message(message, errors="surrogateescape")
+    new_text = add_session_text(text, comments_of_commit(), session_id)
+
+    if new_text is None:
+        return False
+
+    try:
+        message.write_bytes(new_text.encode("utf-8", errors="surrogateescape"))
+    except OSError as error:
+        problem = f"cannot write the message file {message}: {error.strerror or error}"
+
+        raise UsageError(problem) from error
+
+    return True
+
+
+# endregion Session
 
 # region References
 
@@ -2783,6 +3007,41 @@ def command_wrap_message(arguments: Sequence[str]) -> int:
     return 0
 
 
+def command_add_session_trailer(arguments: Sequence[str]) -> int:
+    """Add the Session trailer of the session of Claude Code to the message in a file, in place.
+
+    Parameters
+    ----------
+    arguments
+        The file of the message, alone.
+
+    Returns
+    -------
+    int
+        0, also when it changed the file, and where no session of Claude Code makes the commit.
+
+    Raises
+    ------
+    UsageError
+        When the command line names no file, or more than one.
+    """
+    if len(arguments) != 1:
+        message = "add-session-trailer takes one file: the message of the commit"
+
+        raise UsageError(message)
+
+    session_id = session_id_of(os.environ)
+
+    # The terminal of the user and a commit on GitHub set no such variable.
+    if session_id is None:
+        return 0
+
+    if add_session_trailer(Path(arguments[0]), session_id):
+        report(f"added {SESSION_KEY}: {session_id}")
+
+    return 0
+
+
 def command_message_rule(rule: MessageRule, arguments: Sequence[str]) -> int:
     """Check the lines of the message in a file against one rule.
 
@@ -3226,6 +3485,7 @@ def run_command(arguments: Sequence[str]) -> int:
     """
     commands: dict[str, Callable[[Sequence[str]], int]] = {
         "wrap-message": command_wrap_message,
+        "add-session-trailer": command_add_session_trailer,
         "trailers": command_trailers,
         "references": command_references,
         "temporary": command_temporary,

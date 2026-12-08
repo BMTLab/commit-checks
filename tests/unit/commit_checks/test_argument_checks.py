@@ -36,6 +36,10 @@ WRONG_CALLS: list[tuple[str, tuple[Any, ...], Mapping[str, Any], str]] = [
     ("read_named_file", ("",), {}, "name"),
     ("write_named_file", ("a.txt", Path("a.txt"), b""), {}, "target"),
     ("split_option", ("references", {}, ["--exclude"], 1), {}, "position"),
+    ("names_the_session", (["Session: x"], "x"), {}, "session_id"),
+    ("session_line_number", ([],), {}, "paragraph"),
+    ("add_session_text", ("Fix the parser\n", None, "X"), {}, "session_id"),
+    ("add_session_trailer", (Path("message"), ""), {}, "session_id"),
 ]
 
 

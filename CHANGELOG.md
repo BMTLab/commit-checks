@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Added
+
+- The commit-msg hook `add-session-trailer`, and `commit-checks add-session-trailer FILE`,
+  add `Session:` and the UUID of `CLAUDE_CODE_SESSION_ID` to the trailers of the message,
+  before `Co-Authored-By` and `Signed-off-by`, where a session of Claude Code makes the commit,
+  so that a commit leads to the session that made it.
+  It stands after `wrap-message`, before the checks of the message;
+  the terminal of the user and GitHub set no such variable, and get no line.
+
 ## [1.4.0] - 2026-12-08
 
 ### Added

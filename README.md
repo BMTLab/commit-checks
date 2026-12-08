@@ -16,6 +16,12 @@ and the files that it adds or leaves out.
   at a pause first, after a comma or before a preposition, never after an article,
   and never inside a code span or a quoted text that fits in a line,
   so that `git log --grep` still finds a command or a message that a trailer names.
+- The commit-msg hook `add-session-trailer` adds `Session:` and the UUID of the session
+  of Claude Code that makes the commit, from `CLAUDE_CODE_SESSION_ID`,
+  before the trailers that name a person, so that `git blame` leads to the session,
+  and its transcript to the request behind the commit.
+  The terminal of the user and a commit on GitHub set no such variable,
+  so their commits get no line, and neither do the commits made before the hook.
 - The commit-msg hook `trailers` finds each line that looks like a trailer
   but that git does not parse, such as a key of two words,
   a continuation without its indent,
@@ -70,6 +76,7 @@ repos:
     rev: v1.4.0
     hooks:
       - id: wrap-message
+      - id: add-session-trailer
       - id: trailers
       - id: line-length
       - id: subject-in-imperative-mood
@@ -82,8 +89,9 @@ repos:
       - id: file-format
 ```
 
-`wrap-message` rewrites the file of the message, so it stands first among the hooks
-of the message in the config, before `committed` or any other one:
+`wrap-message` and `add-session-trailer` rewrite the file of the message,
+so they stand first among the hooks of the message in the config, in that order,
+before `committed` or any other one:
 pre-commit runs the hooks in the order of the config.
 The config also needs `default_install_hook_types: [pre-commit, commit-msg]`,
 so that `pre-commit install` sets up the hook of the message too.
@@ -98,6 +106,7 @@ and each one also runs by hand:
 
 ```bash
 commit-checks wrap-message .git/COMMIT_EDITMSG
+commit-checks add-session-trailer .git/COMMIT_EDITMSG
 commit-checks trailers .git/COMMIT_EDITMSG
 commit-checks line-length .git/COMMIT_EDITMSG
 commit-checks line-ends .git/COMMIT_EDITMSG
@@ -129,6 +138,16 @@ commit-checks file-format --fix notes.txt
   a token too long for any line that holds no URL, as a long path,
   and an article as the last word of a trailer.
   It ends with 0, also when it changes the file.
+- `add-session-trailer FILE`: where `CLAUDE_CODE_SESSION_ID` holds a UUID in lower case,
+  as Claude Code sets it in the shell of each session, it adds `Session: UUID`
+  to the last paragraph of the message, in place, where that paragraph holds trailers,
+  before the trailers that name a person at its end, `Co-Authored-By` and `Signed-off-by`,
+  so that the attribution stays last; a message without trailers gets the line
+  as a paragraph of its own.
+  A trailer that names the same session keeps the message as it is,
+  and a `Session:` of another session stays beside the new one, as after an amend.
+  The comments and the diff below the scissors keep every byte.
+  It ends with 0, also when it changes the file, and where the variable is unset or holds no UUID.
 - `trailers FILE`: every trailer of the message in FILE
   is one that git parses, and no blank line parts the trailers.
   A paragraph of prose may hold a line such as `Note: x`:
@@ -262,6 +281,9 @@ other than BEL, BS, the tab, LF, VT, FF, CR and ESC, as `file` reads text.
 `file-format --fix` takes its rules and its exceptions from the same functions as the hook,
 so `--fix` removes each fault that the hook finds,
 where `.gitattributes` of the working tree and of the index agree.
+`add-session-trailer` takes the last paragraph for trailers by the same count as `trailers`:
+at least as many lines of trailers as other lines.
+So a block that git cannot parse still takes the line, and the finding of `trailers` stays.
 
 ## Development
 
