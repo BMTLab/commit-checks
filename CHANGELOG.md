@@ -29,7 +29,8 @@ and this project adheres to [Semantic Versioning][semver].
   that `git grep` and `git ls-files` printed from that folder, as `../README.md`,
   against the paths of the commit from the top, so a file that took an extension,
   as `bin/tool.sh` for `bin/tool`, failed as a mention of its old path,
-  and `--variable` matched no folder. Now git prints every path from the top.
+  and a glob of `--variable` with a `*` matched no folder.
+  Now git prints every path from the top.
 - With `diff.relative = true` in the config of git, the hooks `references`
   and `temporary-files` saw only the changes of the current folder,
   so a run from a folder of the repository passed a commit that they would refuse.
