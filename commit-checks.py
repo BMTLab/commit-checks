@@ -1005,30 +1005,34 @@ def split_tokens(value: str) -> list[tuple[str, str]]:
     return parts
 
 
-def split_long_spans(parts: Sequence[tuple[str, str]], room: int) -> list[tuple[str, str]]:
-    """Split each span that is longer than a line can hold at the spaces inside it.
+def split_long_spans(
+    parts: Sequence[tuple[str, str]], places: AbstractSet[int]
+) -> list[tuple[str, str]]:
+    """Split each span of code or of quoted text at the given places into its words.
 
     Parameters
     ----------
     parts
         The tokens, each with the space before it.
-    room
-        The characters that a continued line holds after its indent.
+    places
+        The places of the tokens to split, as those of a line past the limit.
 
     Returns
     -------
     list[tuple[str, str]]
-        The tokens, with each long span of code or of quoted text split into its words.
+        The tokens, with each span at the places split at the spaces inside it.
     """
     result: list[tuple[str, str]] = []
 
-    for separator, token in parts:
-        if len(token) <= room or " " not in token:
+    for place, (separator, token) in enumerate(parts):
+        if place not in places or " " not in token:
             result.append((separator, token))
             continue
         end = 0
-        for place, match in enumerate(re.finditer(r"\S+", token)):
-            result.append((separator if place == 0 else token[end : match.start()], match.group()))
+        for word_place, match in enumerate(re.finditer(r"\S+", token)):
+            result.append(
+                (separator if word_place == 0 else token[end : match.start()], match.group())
+            )
             end = match.end()
 
     return result
@@ -1181,11 +1185,23 @@ def wrap_trailer(lines: Sequence[str]) -> list[str]:
     if any(not line.startswith(tuple(GIT_INDENT_CHARACTERS)) for line in lines[1:]):
         return list(lines)
 
-    indent = len(CONTINUATION_INDENT)
     value = lines[0] + "".join(" " + line.lstrip(GIT_INDENT_CHARACTERS) for line in lines[1:])
-    parts = split_long_spans(split_tokens(value), LINE_LENGTH_LIMIT - indent)
+    parts = split_tokens(value)
     starts = [0, *best_breaks(parts)]
     ends = [*starts[1:], len(parts)]
+    # A span stays whole wherever a layout keeps its line within the limit;
+    # where it cannot, as after the key or an article, where no break may stand,
+    # the span breaks at its own spaces, and the layout runs again.
+    places = {
+        place
+        for start, end in zip(starts, ends, strict=True)
+        if line_width(parts, start, end) > LINE_LENGTH_LIMIT
+        for place in range(start, end)
+    }
+    if any(" " in parts[place][1] for place in places):
+        parts = split_long_spans(parts, places)
+        starts = [0, *best_breaks(parts)]
+        ends = [*starts[1:], len(parts)]
     new_lines: list[str] = []
 
     # A break takes the place of the single space before the first token of its line.

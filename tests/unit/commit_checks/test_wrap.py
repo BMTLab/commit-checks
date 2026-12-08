@@ -265,6 +265,26 @@ def test_wrap_trailer_should_break_a_trailer_of_a_thousand_words_within_seconds(
     assert as_one_line(new_lines) == lines[0]
 
 
+# Regression: a span of 70 characters or less stayed whole after the key or an article,
+# where no break may stand, so a line of 75 or 79 came out, which line-length refuses.
+@pytest.mark.parametrize("lead", ["Verified:", "Why: it ran the"])
+def test_wrap_trailer_should_break_a_span_inside_when_no_break_may_stand_before_it(
+    commit_checks: ModuleType, lead: str
+) -> None:
+    """Check that a span that cannot stand whole on a line breaks at its own spaces."""
+    # Arrange
+    span = "`" + " ".join(["word"] * 13) + "xyz`"
+    lines = [f"{lead} {span} passes."]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert len(span) == 69
+    assert all(len(line) <= commit_checks.LINE_LENGTH_LIMIT for line in new_lines)
+    assert as_one_line(new_lines) == lines[0]
+
+
 def test_wrap_trailer_should_keep_a_code_span_on_one_line_when_it_fits(
     commit_checks: ModuleType,
 ) -> None:
