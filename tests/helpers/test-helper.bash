@@ -25,7 +25,7 @@ readonly COMMIT_CHECKS="${PROJECT_ROOT}/commit-checks.py"
 #######################################
 # Read the exit codes of commit-checks.py into readonly variables of the same names,
 # such as CC_ERR_USAGE, so that a test compares a status as ((status == CC_ERR_USAGE)).
-# A test file turns on nounset, so a misspelled name fails the test.
+# sandbox_setup turns on nounset, so a misspelled name fails the test.
 #
 # Globals:
 #   COMMIT_CHECKS: The script.

@@ -57,12 +57,20 @@ in the repositories that take its hooks.
   and its output is read as bytes.
 - A failure that the script expects ends with its code and a message,
   and anything else shows its traceback.
+- Each function checks the values of its arguments first, such as an empty name
+  or a place outside a line, and raises `ValueError` with the argument and its value;
+  a value from the command line ends with `UsageError` before it reaches one.
+- `file-format --fix` is the one command that changes files:
+  every other command reads the index or the message and changes nothing.
 
 ## Exit codes
 
-The card, `--help` and the README list every code, and a test checks:
-10 for usage, 50 for git, and one code for each check in the other tens.
+The card, `--help` and the README list every code:
+10 for usage, 50 for git, and one code for each check in the other tens,
+and a test checks each `CC_ERR_*` there.
 A new code takes the next free ten.
+141 is the status of a closed pipe, as when `head` stops reading,
+and stands in the three lists by hand, since it is no ten.
 
 ## Tests
 
