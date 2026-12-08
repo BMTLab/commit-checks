@@ -25,7 +25,7 @@ ACTIONLINT ?= $(UV) run --locked --quiet actionlint
 ZIZMOR ?= $(UV) run --locked --quiet zizmor
 PRE_COMMIT ?= $(UV) run --locked --quiet pre-commit
 
-SHELL_FILES := tests/support/test-helper.bash
+SHELL_FILES := tests/helpers/test-helper.bash
 BATS_FILES := $(wildcard tests/*/*.bats)
 # bats runs the tests at the same time where GNU parallel is,
 # since each test keeps its repository in BATS_TEST_TMPDIR;

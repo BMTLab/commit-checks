@@ -7,9 +7,9 @@
 shell=bash
 external-sources=true
 source-path=SCRIPTDIR
-# A test sources support/test-helper.bash:
-# ShellCheck looks for it in support/ too, so it sees what the module sets.
-source-path=SCRIPTDIR/../support
+# A test sources helpers/test-helper.bash:
+# ShellCheck looks for it in helpers/ too, so it sees what the module sets.
+source-path=SCRIPTDIR/../helpers
 enable=avoid-nullary-conditions
 enable=check-unassigned-uppercase
 enable=deprecate-which

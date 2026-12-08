@@ -13,7 +13,7 @@ in the repositories that take its hooks.
   Message, Trailers, Line length, References, Index, File format and Commands.
 - `.pre-commit-hooks.yaml`: the hooks that a repository takes by their ids.
 - `tests/integration/commit-checks.bats`: the tests of the script,
-  in throwaway repositories that `tests/support/test-helper.bash` makes.
+  in throwaway repositories that `tests/helpers/test-helper.bash` makes.
 - `tests/unit/`: the tests of its functions, under pytest and hypothesis.
 - `pyproject.toml`, `uv.lock`, `.python-version`: the tools of `make check`
   and of the hooks, their settings and their versions; there is no package.
