@@ -38,7 +38,7 @@ How it works:
   apart from a token too long for any line that holds no URL,
   and an article as the last word of a trailer, which no break can mend.
 
-Version: 1.3.0
+Version: 1.4.0
 """
 
 # Python 3.13 and older evaluate annotations when a def runs,
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 # region Constants
 
 PROGRAM: Final = "commit-checks"
-VERSION: Final = "1.3.0"
+VERSION: Final = "1.4.0"
 
 CC_ERR_USAGE: Final = 10
 CC_ERR_TRAILERS: Final = 20
