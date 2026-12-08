@@ -73,9 +73,21 @@ docstring-code-format = true
 [tool.pytest]
 testpaths = ["tests/unit"]
 strict = true
+# A warning fails its test, so a deprecation shows up at once.
+filterwarnings = ["error"]
+# The importlib mode lets two folders of the tests hold files of one name,
+# and puts no folder of the tests on sys.path, so pythonpath gives the tests theirs.
+addopts = ["--import-mode=importlib"]
+pythonpath = ["tests"]
+# No timeout of pytest-timeout: a unit test calls the functions alone and starts no program,
+# so none can hang; the tests that run git are those of bats.
 
 [tool.mypy]
 python_version = "3.10"
+# Without a __init__.py in the folders of the tests, mypy names a test file by its name alone:
+# these keys name it by its path from tests, so two test files of one name never clash.
+explicit_package_bases = true
+mypy_path = "tests"
 strict = true
 warn_unreachable = true
 warn_no_return = true
