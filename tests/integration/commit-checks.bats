@@ -793,6 +793,7 @@ bats_test_function --description 'a CRLF file fails on one line, with the count 
   [[ "${lines[0]}" == 'a.md: the file starts with a BOM' ]]
   [[ "${lines[1]}" == 'a.md: a space or a tab ends line 1' ]]
   [[ "${lines[2]}" == 'b.txt: the last line ends with no newline' ]]
+  [[ "${stderr}" == *'as commit-checks file-format --fix FILE... does:'* ]]
   [[ "${stderr}" == *'commit that change of format alone, before the change of the text;'* ]]
   [[ "${stderr}" == *'a file that must keep its bytes gets -text in .gitattributes,'* ]]
 }
@@ -1099,6 +1100,275 @@ done
 
 # endregion File format
 
+# region File format --fix
+
+#######################################
+# Check that --fix brings a file with one kind of fault to the format, and keeps the rest.
+#
+# Arguments:
+#   1: The bytes of the file, with the escapes of printf %b.
+#   2: The bytes that the file keeps, in the same form.
+#######################################
+function a_fault_of_format_goes_with_fix() {
+  # Arrange
+  local -r expected="${BATS_TEST_TMPDIR}/expected.txt"
+
+  printf '%b' "$1" >notes.txt
+  printf '%b' "$2" >"${expected}"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix notes.txt
+
+  # Assert
+  ((status == 0))
+  [[ -z "${stderr}" ]]
+  cmp -- "${expected}" notes.txt
+}
+
+bats_test_function --description '--fix drops the BOM' \
+  -- a_fault_of_format_goes_with_fix '\xef\xbb\xbfalpha\n' 'alpha\n'
+bats_test_function --description '--fix drops the CR at the end of a line' \
+  -- a_fault_of_format_goes_with_fix 'alpha\r\nbeta\r\n' 'alpha\nbeta\n'
+bats_test_function --description '--fix drops the spaces and the tabs at the end of a line' \
+  -- a_fault_of_format_goes_with_fix 'alpha \t\n   \nbeta\n' 'alpha\n\nbeta\n'
+bats_test_function --description '--fix ends the last line with a newline' \
+  -- a_fault_of_format_goes_with_fix 'alpha\nbeta' 'alpha\nbeta\n'
+bats_test_function --description '--fix drops the blank lines at the end' \
+  -- a_fault_of_format_goes_with_fix 'alpha\n\nbeta\n\n  \n\n' 'alpha\n\nbeta\n'
+bats_test_function --description '--fix keeps a CR inside a line, a form feed and a tab at the start' \
+  -- a_fault_of_format_goes_with_fix '\talpha\rbeta\x0c\n' '\talpha\rbeta\x0c\n'
+bats_test_function --description '--fix brings a file of one letter to the format' \
+  -- a_fault_of_format_goes_with_fix 'a' 'a\n'
+
+@test "a file that --fix brings to the format passes the check once it is staged" {
+  # Arrange
+  printf '\xef\xbb\xbfalpha \r\nbeta\t\n\n' >notes.txt
+  git add -- notes.txt
+  "${COMMIT_CHECKS}" file-format --fix notes.txt
+  git add -- notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+#######################################
+# Check that --fix leaves a file that keeps its bytes as it is, and says why.
+#
+# Arguments:
+#   1: The name of the file.
+#   2: Its bytes, with the escapes of printf %b.
+#   3: The reason that --fix gives.
+#######################################
+function a_file_that_keeps_its_bytes_stays_with_fix() {
+  # Arrange
+  local -r copy="${BATS_TEST_TMPDIR}/copy"
+
+  printf '%b' "$2" >"$1"
+  cp -- "$1" "${copy}"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix "$1"
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == "commit-checks: $1 keeps its bytes: $3" ]]
+  cmp -- "${copy}" "$1"
+}
+
+bats_test_function --description '--fix leaves a .bat file with its CRLF' \
+  -- a_file_that_keeps_its_bytes_stays_with_fix 'start.bat' 'echo off\r\n' 'cmd.exe needs its CRLF'
+bats_test_function --description '--fix leaves a .ps1 file with its BOM' \
+  -- a_file_that_keeps_its_bytes_stays_with_fix 'setup.ps1' '\xef\xbb\xbfWrite-Host\r\n' \
+  'Windows PowerShell 5.1 may need its BOM'
+bats_test_function --description '--fix leaves a patch with its spaces' \
+  -- a_file_that_keeps_its_bytes_stays_with_fix 'fix.patch' ' context \n' \
+  'a patch needs the spaces at the ends of its lines'
+bats_test_function --description '--fix leaves a UTF-16 file as it is' \
+  -- a_file_that_keeps_its_bytes_stays_with_fix 'utf16.txt' '\xff\xfea\x00\r\x00\n\x00' \
+  'it holds bytes that no text holds, as a binary file does'
+bats_test_function --description '--fix leaves a Latin-1 file as it is' \
+  -- a_file_that_keeps_its_bytes_stays_with_fix 'latin1.txt' 'caf\xe9  \r\n' \
+  'it is no UTF-8 text, as UTF-16 or Latin-1'
+
+@test "--fix leaves a file that .gitattributes of the working tree marks -text" {
+  # Arrange
+  printf '*.xml -text\n' >.gitattributes
+  printf '<points>\r\n' >positions.xml
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix positions.xml
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == 'commit-checks: positions.xml keeps its bytes: .gitattributes marks it -text or binary' ]]
+  [[ "$(<positions.xml)" == $'<points>\r' ]]
+}
+
+@test "--fix reads .gitattributes of the repository of each file, from any folder" {
+  # Arrange
+  local -r other="${BATS_TEST_TMPDIR}/other"
+
+  git init -q -- "${other}"
+  printf '*.xml -text\n' >"${other}/.gitattributes"
+  printf '<points>\r\n' >"${other}/positions.xml"
+  printf 'alpha\r\n' >notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix "${other}/positions.xml" notes.txt
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == *'positions.xml keeps its bytes: .gitattributes marks it -text or binary' ]]
+  [[ "$(<"${other}/positions.xml")" == $'<points>\r' ]]
+  [[ "$(<notes.txt)" == 'alpha' ]]
+}
+
+@test "--fix brings a file outside any repository to the format" {
+  # Arrange
+  local -r outside="${BATS_TEST_TMPDIR}/outside"
+
+  mkdir -- "${outside}"
+  printf 'alpha\r\n' >"${outside}/notes.txt"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix "${outside}/notes.txt"
+
+  # Assert
+  ((status == 0))
+  [[ "$(<"${outside}/notes.txt")" == 'alpha' ]]
+}
+
+@test "--fix changes the file of a link, and the link stays" {
+  # Arrange
+  printf 'alpha\r\n' >target.txt
+  ln -s -- target.txt link.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix link.txt
+
+  # Assert
+  ((status == 0))
+  [[ -L link.txt ]]
+  [[ "$(<target.txt)" == 'alpha' ]]
+}
+
+@test "--fix takes the extension from the file that a link points at" {
+  # Arrange
+  printf 'echo off\r\n' >run.bat
+  ln -s -- run.bat run.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix run.txt
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == 'commit-checks: run.txt keeps its bytes: cmd.exe needs its CRLF' ]]
+  [[ "$(<run.bat)" == $'echo off\r' ]]
+}
+
+@test "--fix leaves the time of change of a file in the format" {
+  # Arrange
+  local before after
+
+  printf 'alpha\n' >notes.txt
+  touch -d @978307200 notes.txt
+  before="$(stat -c %Y notes.txt)"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix notes.txt
+
+  # Assert
+  ((status == 0))
+  after="$(stat -c %Y notes.txt)"
+  [[ "${after}" == "${before}" ]]
+}
+
+@test "--fix ends with CC_ERR_USAGE at a file that it cannot read, and changes no file" {
+  # Arrange
+  printf 'alpha\r\n' >notes.txt
+  printf 'beta\r\n' >closed.txt
+  chmod 000 closed.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix notes.txt closed.txt
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == 'commit-checks: cannot read closed.txt: Permission denied' ]]
+  [[ "$(<notes.txt)" == $'alpha\r' ]]
+}
+
+@test "--fix ends with CC_ERR_USAGE at a file that it cannot write, which keeps its bytes" {
+  # Arrange
+  printf 'alpha\r\n' >notes.txt
+  chmod 444 notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix notes.txt
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == 'commit-checks: cannot write notes.txt: Permission denied' ]]
+  [[ "$(<notes.txt)" == $'alpha\r' ]]
+}
+
+@test "--fix ends with CC_ERR_USAGE at a loop of links, and names it" {
+  # Arrange
+  ln -s -- loop.txt loop.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix loop.txt
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == 'commit-checks: cannot read loop.txt: Too many levels of symbolic links' ]]
+}
+
+@test "--fix ends with CC_ERR_GIT where git fails in the repository of a file, and keeps it" {
+  # Arrange
+  printf '*.xml -text\n' >.gitattributes
+  printf '<points>\r\n' >positions.xml
+  printf '[core\n' >>.git/config
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix positions.xml
+
+  # Assert
+  ((status == CC_ERR_GIT))
+  [[ "$(<positions.xml)" == $'<points>\r' ]]
+}
+
+@test "--fix changes no file when one name leads to no file" {
+  # Arrange
+  printf 'alpha\r\n' >notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix notes.txt missing.txt
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == 'commit-checks: no such file: missing.txt' ]]
+  [[ "$(<notes.txt)" == $'alpha\r' ]]
+}
+
+@test "--fix brings a file whose name starts with a dash to the format after --" {
+  # Arrange
+  printf 'alpha  \n' >./-x.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix -- -x.txt
+
+  # Assert
+  ((status == 0))
+  [[ "$(<./-x.txt)" == 'alpha' ]]
+}
+
+# endregion File format --fix
+
 # region Error model
 
 #######################################
@@ -1152,6 +1422,10 @@ bats_test_function --description 'file-format --exclude without a glob ends with
   -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' file-format --exclude
 bats_test_function --description 'file-format --exclude with an empty glob ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' file-format --exclude=
+bats_test_function --description 'file-format --fix without a file ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'file-format --fix needs the files' file-format --fix
+bats_test_function --description 'file-format --fix with a folder ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'no such file: .' file-format --fix .
 
 @test "outside a repository, a check ends with CC_ERR_GIT" {
   # Arrange

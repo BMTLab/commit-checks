@@ -92,6 +92,62 @@ def test_format_faults_should_find_none_only_when_the_text_is_in_the_format(
 
 
 @pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b"", b""),
+        (b"alpha\n", b"alpha\n"),
+        (b"alpha", b"alpha\n"),
+        (BOM + BOM + b"alpha\n", b"alpha\n"),
+        (b"alpha \t\r\n\n \n", b"alpha\n"),
+        (b"\n\n", b""),
+        (b"\talpha\rbeta\x0c\n", b"\talpha\rbeta\x0c\n"),
+    ],
+)
+def test_normalized_should_give_the_text_in_the_format_when_it_breaks_a_rule(
+    commit_checks: ModuleType, content: bytes, expected: bytes
+) -> None:
+    """Check each rule of the fix, and what it keeps: a tab at the start, a CR inside a line."""
+    # Arrange: the bytes of the case.
+
+    # Act
+    fixed = commit_checks.normalized(content)
+
+    # Assert
+    assert fixed == expected
+
+
+@given(content=TEXTS)
+def test_normalized_should_bring_any_text_to_the_format_as_the_rule_reads(
+    commit_checks: ModuleType, content: bytes
+) -> None:
+    """Check that the fix agrees with the rule in words, and leaves no fault for the check."""
+    # Arrange: the text that hypothesis gives.
+
+    # Act
+    fixed = commit_checks.normalized(content)
+
+    # Assert
+    assert fixed == model_of_the_format(content)
+    assert commit_checks.format_faults(fixed) == []
+
+
+@given(content=TEXTS)
+def test_normalized_should_keep_every_byte_but_the_spaces_and_the_bom(
+    commit_checks: ModuleType, content: bytes
+) -> None:
+    """Check that the fix drops no letter and no form feed, and keeps their order."""
+    # Arrange
+    space = b" \t\r\n"
+    expected = commit_checks.without_bom(content).translate(None, space)
+
+    # Act
+    fixed = commit_checks.normalized(content)
+
+    # Assert
+    assert fixed.translate(None, space) == expected
+
+
+@pytest.mark.parametrize(
     ("path", "content", "expected"),
     [
         ("notes.txt", b"alpha\r\n", None),

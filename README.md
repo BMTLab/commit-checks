@@ -35,6 +35,9 @@ and the files that it adds or leaves out.
   Only a file that a commit touches has to move to the format,
   so a repository that holds many older files out of it can take the hook at once,
   where a check of the whole working tree would fail.
+- `commit-checks file-format --fix FILE...` brings files to that format in place,
+  with the same exceptions, so the hook passes a file after it, once the file is staged,
+  where `.gitattributes` of the working tree and of the index agree.
 - It needs nothing beyond Python and git,
   so pre-commit installs nothing for it,
   and it checks nothing that `make check` can check on the working tree.
@@ -43,7 +46,7 @@ and the files that it adds or leaves out.
 
 commit-checks needs git and Python 3.10 or newer as `python3`.
 `make install` links the script into `~/.local/bin` as `commit-checks`,
-for a run by hand; the hooks need no install.
+for a run by hand, as `commit-checks file-format --fix`; the hooks need no install.
 
 A repository takes the hooks in its `.pre-commit-config.yaml`:
 
@@ -78,6 +81,7 @@ commit-checks references --exclude 'docs/history/*.md'
 commit-checks temporary
 commit-checks untracked
 commit-checks file-format --exclude 'tests/fixtures/**'
+commit-checks file-format --fix notes.txt
 ```
 
 - `trailers FILE`: every trailer of the message in FILE
@@ -132,6 +136,15 @@ commit-checks file-format --exclude 'tests/fixtures/**'
   A finding names the file and the fault, and the count of its lines with the first one,
   so a file of CRLF line ends takes one line:
   `notes.txt: a CR ends 12 lines, the first is line 1`.
+- `file-format --fix [--] FILE...`: brings each FILE to the format, in place:
+  it drops the BOM, the spaces, tabs and CRs at the ends of lines,
+  and the blank lines at the end, and ends the last line with a newline.
+  A file that the hook leaves alone keeps its bytes, and a line on stderr says why;
+  `.gitattributes` counts as the working tree of the file holds it, in any repository,
+  and a file outside a repository has no attributes.
+  A link stays, and the file that it points at changes.
+  It reads every file before it writes one, so a name that leads to no file changes no file,
+  and a file in the format keeps its time of change.
 
 Each finding is a line on stdout, and the lines on stderr say what to do.
 
@@ -140,7 +153,7 @@ Each finding is a line on stdout, and the lines on stderr say what to do.
 | Code | Name                 | Meaning                                                       |
 | ---- | -------------------- | ------------------------------------------------------------- |
 | `0`  | success              | no finding                                                    |
-| `10` | `CC_ERR_USAGE`       | a wrong command line, or a message file it cannot read        |
+| `10` | `CC_ERR_USAGE`       | a wrong command line, or a file that it cannot read or write  |
 | `20` | `CC_ERR_TRAILERS`    | a line that looks like a trailer is none that git parses      |
 | `30` | `CC_ERR_REFERENCES`  | a file names a path that the commit renames or deletes        |
 | `40` | `CC_ERR_TEMPORARY`   | the commit adds a temporary file                              |
@@ -178,6 +191,9 @@ So the working tree changes nothing,
 such as a file that `core.autocrlf` gives CRLF line ends at checkout.
 A byte that no text holds is a control byte of ASCII
 other than BEL, BS, the tab, LF, VT, FF, CR and ESC, as `file` reads text.
+`file-format --fix` takes its rules and its exceptions from the same functions as the hook,
+so `--fix` removes each fault that the hook finds,
+where `.gitattributes` of the working tree and of the index agree.
 
 ## Development
 

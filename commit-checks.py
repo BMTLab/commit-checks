@@ -2,8 +2,8 @@
 """Check what nothing but a commit can show, for the git hooks of pre-commit.
 
 Usage: commit-checks COMMAND [ARGUMENT...]
-Effects: none; it reads the index and the message of a commit,
-  and changes neither.
+Effects: the checks read the index and the message of a commit, and change neither;
+  file-format --fix changes the files that it names, in place, and nothing else.
 Dependencies: git, and Python 3.10 or newer as python3.
 Exit codes:
   0 success,
@@ -23,6 +23,9 @@ How it works:
   Each finding is a line on stdout, and the last lines on stderr say what to do.
   A check that also holds for the working tree, such as a linter or a test,
   belongs in make check instead, so it has no command here.
+  file-format --fix brings a file to the format that the check of file-format reads,
+  with the same exceptions, so --fix removes each fault that the check finds,
+  where .gitattributes of the working tree and of the index agree.
 
 Version: 1.2.0
 """
@@ -38,6 +41,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import], git is the point
 import sys
 from dataclasses import dataclass
@@ -140,6 +144,7 @@ FILE_FORMAT_OPTIONS: Final = {
 FILE_MODES: Final = frozenset({"100644", "100755"})
 # git check-attr says this for an attribute that -text or binary turns off.
 ATTRIBUTE_UNSET: Final = "unset"
+ATTRIBUTE_REASON: Final = ".gitattributes marks it -text or binary"
 BOM: Final = b"\xef\xbb\xbf"
 # The ASCII bytes that never stand in text, as file of libmagic reads them:
 # of the control bytes, only BEL, BS, the tab, LF, VT, FF, CR and ESC do.
@@ -193,12 +198,16 @@ Commands:
                        a .bat, .cmd, .ps1, .diff or .patch file,
                        and a file that .gitattributes marks -text or binary keep their bytes;
                        --exclude GLOB leaves out more files.
+  file-format --fix [--] FILE...
+                       Bring each FILE to the format, in place, with the same exceptions:
+                       a file that keeps its bytes stays as it is, with a line on stderr.
+                       A link stays, and the file that it points at changes.
   --help               Print this help.
   --version            Print the version.
 
 Exit codes:
   0   success
-  10  CC_ERR_USAGE: a wrong command line, or a message file it cannot read
+  10  CC_ERR_USAGE: a wrong command line, or a file that it cannot read or write
   20  CC_ERR_TRAILERS: a line that looks like a trailer is none that git parses
   30  CC_ERR_REFERENCES: a file names a path that the commit renames or deletes
   40  CC_ERR_TEMPORARY: the commit adds a temporary file
@@ -1203,6 +1212,31 @@ def staged_files(excludes: Sequence[str]) -> list[StagedFile]:
     return files
 
 
+def text_unset_flags(command: Sequence[str], paths: Sequence[str]) -> list[bool]:
+    """Ask git check-attr which paths .gitattributes marks -text or binary.
+
+    Parameters
+    ----------
+    command
+        The git command without its paths, as ``check-attr --cached``,
+        or ``-C FOLDER check-attr`` for the working tree of another folder.
+    paths
+        The paths, from the folder where the command runs.
+
+    Returns
+    -------
+    list[bool]
+        For each path, whether its attribute text is unset.
+    """
+    stdin = "".join(f"{path}\0" for path in paths).encode("utf-8", errors="surrogateescape")
+    output = run_git([*command, "-z", "--stdin", "text"], stdin=stdin)
+
+    # With -z, each answer is PATH NUL ATTRIBUTE NUL VALUE NUL, in the order of the paths.
+    values = output.decode("utf-8", errors="surrogateescape").split("\0")[2::3]
+
+    return [value == ATTRIBUTE_UNSET for value in values]
+
+
 def unset_text_paths(paths: Sequence[str]) -> set[str]:
     """Return the paths that .gitattributes of the index marks -text or binary.
 
@@ -1221,13 +1255,9 @@ def unset_text_paths(paths: Sequence[str]) -> set[str]:
 
     # check-attr reads each path from the current folder, and git diff gives it from the top.
     top = run_git(["rev-parse", "--show-cdup"]).decode("utf-8", errors="surrogateescape").strip()
-    stdin = "".join(f"{top}{path}\0" for path in paths).encode("utf-8", errors="surrogateescape")
-    output = run_git(["check-attr", "--cached", "-z", "--stdin", "text"], stdin=stdin)
+    flags = text_unset_flags(["check-attr", "--cached"], [f"{top}{path}" for path in paths])
 
-    # With -z, each answer is PATH NUL ATTRIBUTE NUL VALUE NUL, in the order of the paths.
-    values = output.decode("utf-8", errors="surrogateescape").split("\0")[2::3]
-
-    return {path for path, value in zip(paths, values, strict=True) if value == ATTRIBUTE_UNSET}
+    return {path for path, is_unset in zip(paths, flags, strict=True) if is_unset}
 
 
 def staged_contents(object_ids: Sequence[str]) -> list[bytes]:
@@ -1440,6 +1470,29 @@ def format_faults(content: bytes) -> list[str]:
     return faults
 
 
+def normalized(content: bytes) -> bytes:
+    """Return a UTF-8 text in the file format, with no fault that format_faults finds.
+
+    Parameters
+    ----------
+    content
+        The bytes of the text.
+
+    Returns
+    -------
+    bytes
+        The text without a BOM, without a space, a tab or a CR at the end of a line,
+        and without blank lines at the end, with a newline after its last line.
+    """
+    lines = [line.rstrip(LINE_END_SPACE) for line in without_bom(content).split(b"\n")]
+
+    # The split leaves an empty piece after the last newline, which goes with the blank lines.
+    while lines and not lines[-1]:
+        lines.pop()
+
+    return b"".join(line + b"\n" for line in lines)
+
+
 def check_file_format(excludes: Sequence[str]) -> list[str]:
     """Find the faults of format in the files that the staged commit adds or changes.
 
@@ -1465,6 +1518,162 @@ def check_file_format(excludes: Sequence[str]) -> list[str]:
             findings.extend(f"{file.path}: {fault}" for fault in format_faults(content))
 
     return findings
+
+
+def read_named_file(name: str) -> tuple[Path, bytes]:
+    """Read a file that the command line names, through its links.
+
+    Parameters
+    ----------
+    name
+        The name of the file, as the command line gives it.
+
+    Returns
+    -------
+    tuple[Path, bytes]
+        The file that the name leads to, and its bytes.
+
+    Raises
+    ------
+    UsageError
+        When the name leads to no file, or to a file that cannot be read.
+    """
+    # Path.resolve of Python 3.12 and older raises RuntimeError at a loop of links,
+    # where realpath leaves the loop to the stat below, which names it.
+    target = Path(os.path.realpath(name))
+
+    try:
+        mode = target.stat().st_mode
+    except FileNotFoundError as error:
+        message = f"no such file: {name}"
+
+        raise UsageError(message) from error
+    except OSError as error:
+        message = f"cannot read {name}: {error.strerror or error}"
+
+        raise UsageError(message) from error
+
+    # A folder, a pipe or a device is no file to bring to the format.
+    if not stat.S_ISREG(mode):
+        message = f"no such file: {name}"
+
+        raise UsageError(message)
+
+    try:
+        return target, target.read_bytes()
+    except OSError as error:
+        message = f"cannot read {name}: {error.strerror or error}"
+
+        raise UsageError(message) from error
+
+
+def is_in_a_repository(folder: Path) -> bool:
+    """Tell whether a folder lies in a repository, by a .git in it or in a folder above it.
+
+    Parameters
+    ----------
+    folder
+        An absolute path.
+
+    Returns
+    -------
+    bool
+        True where git would find a repository, as it looks for one upward.
+    """
+    return any((parent / ".git").exists() for parent in (folder, *folder.parents))
+
+
+def unset_text_targets(targets: Sequence[Path]) -> set[Path]:
+    """Return the files that .gitattributes of their working tree marks -text or binary.
+
+    Parameters
+    ----------
+    targets
+        Files with their links resolved, in any folder, inside a repository or not.
+
+    Returns
+    -------
+    set[Path]
+        Those whose attribute text is unset.
+    """
+    folders: dict[Path, list[Path]] = {}
+
+    for target in targets:
+        folders.setdefault(target.parent, []).append(target)
+
+    unset_targets: set[Path] = set()
+
+    # Each folder may lie in a repository of its own, so git runs in the folder.
+    for folder, files in folders.items():
+        # Outside a repository no .gitattributes holds, and git check-attr fails;
+        # inside one, each failure of git counts, so a broken config keeps every file.
+        if not is_in_a_repository(folder):
+            continue
+        command = ["-C", str(folder), "check-attr"]
+        flags = text_unset_flags(command, [file.name for file in files])
+        unset_targets.update(file for file, is_unset in zip(files, flags, strict=True) if is_unset)
+
+    return unset_targets
+
+
+def fix_file_format(names: Sequence[str]) -> list[str]:
+    """Bring files to the format in place, and leave each file that keeps its bytes.
+
+    Every file is read before the first write,
+    so a name that leads to no file, or to a file that cannot be read, changes no file.
+
+    Parameters
+    ----------
+    names
+        The names of the files.
+
+    Returns
+    -------
+    list[str]
+        A line for each file that keeps its bytes, with the reason.
+    """
+    files = [read_named_file(name) for name in names]
+    unset_targets = unset_text_targets([target for target, _ in files])
+    kept: list[str] = []
+
+    for name, (target, content) in zip(names, files, strict=True):
+        is_unset = target in unset_targets
+        reason = ATTRIBUTE_REASON if is_unset else reason_to_keep(target.name, content)
+        if reason is not None:
+            kept.append(f"{name} keeps its bytes: {reason}")
+            continue
+        fixed = normalized(content)
+        # A file in the format keeps its time of change, so make and editors see no change.
+        if fixed != content:
+            write_named_file(name, target, fixed)
+
+    return kept
+
+
+def write_named_file(name: str, target: Path, content: bytes) -> None:
+    """Write the bytes of a file that the command line names, in place.
+
+    Parameters
+    ----------
+    name
+        The name of the file, as the command line gives it, for the message.
+    target
+        The file that the name leads to.
+    content
+        The new bytes.
+
+    Raises
+    ------
+    UsageError
+        When the file cannot be written.
+    """
+    # A write in place keeps the mode, the owner and each hard link of the file.
+    try:
+        target.write_bytes(content)
+    except OSError as error:
+        message = f"cannot write {name}: {error.strerror or error}"
+
+        raise UsageError(message) from error
 
 
 # endregion File format
@@ -1802,19 +2011,53 @@ def parse_file_format_options(arguments: Sequence[str]) -> tuple[str, ...]:
     return tuple(excludes)
 
 
-def command_file_format(arguments: Sequence[str]) -> int:
-    """Check the format of each file that the commit adds or changes.
+def command_fix_file_format(arguments: Sequence[str]) -> int:
+    """Bring the files that the command line names to the format, in place.
 
     Parameters
     ----------
     arguments
-        The options ``--exclude GLOB``.
+        The command line after ``--fix``: the files, after an optional ``--``.
+
+    Returns
+    -------
+    int
+        0, also when a file keeps its bytes, since its format is its own.
+
+    Raises
+    ------
+    UsageError
+        When the command line names no file.
+    """
+    names = arguments[1:] if arguments[:1] == ["--"] else arguments
+
+    if not names:
+        message = "file-format --fix needs the files to bring to the format"
+
+        raise UsageError(message)
+
+    for line in fix_file_format(names):
+        report(line)
+
+    return 0
+
+
+def command_file_format(arguments: Sequence[str]) -> int:
+    """Check the format of each file that the commit adds or changes, or fix files.
+
+    Parameters
+    ----------
+    arguments
+        The options ``--exclude GLOB``, or ``--fix`` and the files to bring to the format.
 
     Returns
     -------
     int
         0, or CC_ERR_FILE_FORMAT when a finding comes up.
     """
+    if arguments[:1] == ["--fix"]:
+        return command_fix_file_format(arguments[1:])
+
     findings = check_file_format(parse_file_format_options(arguments))
 
     if not findings:
@@ -1822,8 +2065,8 @@ def command_file_format(arguments: Sequence[str]) -> int:
 
     write_lines(sys.stdout, findings)
     report(
-        "bring each file to the format: UTF-8 without a BOM, LF line ends,",
-        "no space or tab at the end of a line,",
+        "bring each file to the format, as commit-checks file-format --fix FILE... does:",
+        "UTF-8 without a BOM, LF line ends, no space or tab at the end of a line,",
         "and a newline after the last line, with no blank line after it;",
         "commit that change of format alone, before the change of the text;",
         "a file that must keep its bytes gets -text in .gitattributes,",

@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning][semver].
   a file that `.gitattributes` marks `-text` or `binary`,
   and a file that only moves or changes its mode keep their bytes.
   It ends with the new code `CC_ERR_FILE_FORMAT` (70).
+- `commit-checks file-format --fix [--] FILE...` brings files to that format in place,
+  with the exceptions of the hook, so the hook passes a file after it, once the file is staged,
+  where `.gitattributes` of the working tree and of the index agree.
+  A file that keeps its bytes stays as it is, and a line on stderr says why.
 
 ### Fixed
 
