@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Fixed
+
+- `commit-checks temporary` ended with a traceback and code 1
+  at a file whose path is no UTF-8, under a UTF-8 locale such as `en_US.UTF-8`.
+  Now the finding names the path by its bytes.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

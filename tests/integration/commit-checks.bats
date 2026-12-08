@@ -674,6 +674,23 @@ done
   ((status == 0))
 }
 
+# Regression: a path that is no UTF-8 ended temporary with a traceback and code 1.
+@test "a finding names a path that is no UTF-8 by its bytes, under a UTF-8 locale" {
+  # Arrange
+  local name
+
+  printf -v name 'caf\xe9.orig'
+  printf 'left behind\n' >"${name}"
+  git add -f -- "${name}"
+
+  # Act
+  run --separate-stderr env LC_ALL=en_US.UTF-8 "${COMMIT_CHECKS}" temporary
+
+  # Assert
+  ((status == CC_ERR_TEMPORARY))
+  [[ "${output}" == "${name}" ]]
+}
+
 @test "untracked lists the files that the commit leaves out, and passes" {
   # Arrange
   commit_files 'README.md' 'Readme.'

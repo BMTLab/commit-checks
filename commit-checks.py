@@ -31,6 +31,7 @@ Version: 1.2.0
 from __future__ import annotations
 
 import fnmatch
+import io
 import itertools
 import os
 import posixpath
@@ -1432,6 +1433,11 @@ def main(arguments: Sequence[str]) -> int:
     int
         The exit status.
     """
+    # git gives a path that is no UTF-8 with surrogates in place of its bytes:
+    # stdout writes them back as those bytes, where the locale of the user would fail on them.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="surrogateescape")
+
     commands: dict[str, Callable[[Sequence[str]], int]] = {
         "trailers": command_trailers,
         "line-length": command_line_length,
