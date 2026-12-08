@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning][semver].
 - A run whose stdout or stderr was closed, as after `>&-`, ended with an `AttributeError`
   and code 1 at its first write there, under the `env` of GNU or under `python3` itself.
   Now that stream writes to `/dev/null`, and the run ends with its own code.
-- `commit-checks temporary` ended with a traceback and code 1
+- `commit-checks temporary`, `untracked` and `references` ended with a traceback and code 1
   at a file whose path is no UTF-8, under a UTF-8 locale such as `en_US.UTF-8`.
   Now the finding names the path by its bytes.
 
