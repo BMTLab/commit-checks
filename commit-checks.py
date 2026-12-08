@@ -2371,11 +2371,25 @@ def end_at_a_closed_pipe() -> int:
     """
     devnull = os.open(os.devnull, os.O_WRONLY)
 
-    # A stream that >&- closed is None.
-    for stream in filter(None, (sys.stdout, sys.stderr)):
+    for stream in (sys.stdout, sys.stderr):
         flush_or_drop(stream, devnull)
 
     return CLOSED_PIPE_STATUS
+
+
+def open_closed_streams() -> None:
+    """Point stdout and stderr at /dev/null where >&- closed them.
+
+    Python makes a closed stream None, and the first write to it would end the run
+    with an AttributeError; /dev/null takes what it would get, as Rust gives a program.
+    The env of uutils opens /dev/null itself before it starts python3, but that of GNU does not.
+    """
+    if sys.stdout is None:
+        # ruff: ignore[open-file-with-context-handler], the stream lives as long as the run
+        sys.stdout = Path(os.devnull).open("w", encoding="utf-8")
+    if sys.stderr is None:
+        # ruff: ignore[open-file-with-context-handler], the stream lives as long as the run
+        sys.stderr = Path(os.devnull).open("w", encoding="utf-8")
 
 
 def main(arguments: Sequence[str]) -> int:
@@ -2391,6 +2405,8 @@ def main(arguments: Sequence[str]) -> int:
     int
         The exit status.
     """
+    open_closed_streams()
+
     # git gives a path that is no UTF-8 with surrogates in place of its bytes:
     # stdout writes them back as those bytes, where the locale of the user would fail on them.
     if isinstance(sys.stdout, io.TextIOWrapper):
@@ -2400,10 +2416,8 @@ def main(arguments: Sequence[str]) -> int:
     # the docs of signal ask for this catch, under "Note on SIGPIPE".
     try:
         status = run_command(arguments)
-        # Python flushes what is left only after main, where no catch reaches;
-        # a stdout that >&- closed is None.
-        if sys.stdout is not None:
-            sys.stdout.flush()
+        # Python flushes what is left only after main, where no catch reaches.
+        sys.stdout.flush()
     except BrokenPipeError:
         return end_at_a_closed_pipe()
 

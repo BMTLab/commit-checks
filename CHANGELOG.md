@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning][semver].
 - A run whose reader of stdout or of stderr stopped early, as `head` does,
   ended with 120 and a line of Python on stderr.
   Now it ends with 141, the status of a closed pipe, without a word.
+- A run whose stdout or stderr was closed, as after `>&-`, ended with an `AttributeError`
+  and code 1 at its first write there, under the `env` of GNU or under `python3` itself.
+  Now that stream writes to `/dev/null`, and the run ends with its own code.
 - `commit-checks temporary` ended with a traceback and code 1
   at a file whose path is no UTF-8, under a UTF-8 locale such as `en_US.UTF-8`.
   Now the finding names the path by its bytes.

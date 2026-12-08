@@ -1572,6 +1572,34 @@ bats_test_function --description 'a reader of stdout that stops early ends the r
 bats_test_function --description 'a reader of stderr that stops early ends the run with 141, without a word' \
   -- a_closed_pipe_ends_the_run_with_141 2 lint
 
+# Regression: a write to a closed stdout ended the run with an AttributeError and code 1.
+# The test runs python3 itself, as the env of GNU does: the env of uutils opens /dev/null
+# for each closed stream before it starts python3, so the shebang alone would hide the fault.
+@test "a run whose stdout is closed ends with its own code, without a traceback" {
+  # Arrange
+  printf 'left behind\n' >notes.orig
+  git add -f -- notes.orig
+
+  # Act
+  # shellcheck disable=SC2016 # The snippet expands its arguments in a shell of its own.
+  run --separate-stderr bash -c 'python3 -I "$1" temporary >&-' _ "${COMMIT_CHECKS}"
+
+  # Assert
+  ((status == CC_ERR_TEMPORARY))
+  [[ "${stderr}" != *Traceback* ]]
+}
+
+@test "a run whose stderr is closed ends with its own code" {
+  # Arrange: a command line that ends with a message on stderr.
+
+  # Act
+  # shellcheck disable=SC2016 # The snippet expands its arguments in a shell of its own.
+  run --separate-stderr bash -c 'python3 -I "$1" lint 2>&-' _ "${COMMIT_CHECKS}"
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+}
+
 @test "every exit code stands in the card, the help and the README" {
   # Arrange
   local name value help_text
