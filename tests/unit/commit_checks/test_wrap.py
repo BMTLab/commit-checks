@@ -45,9 +45,11 @@ WORDS = [
 PLAIN_WORDS = ["parser", "lost", "line", "file", "hook", "message", "and", "of", "end,", "done."]
 KEYS = ["Why:", "Changed:", "Verified:", "See:"]
 VALUES = st.lists(st.sampled_from(WORDS), min_size=1, max_size=40).map(" ".join)
+# The indents that git reads at the start of a continued line, each as one space.
+INDENTS = st.sampled_from(["  ", "    ", "        ", "\t", "  \t"])
 
 
-def as_written(key: str, value: str, width: int) -> list[str]:
+def as_written(key: str, value: str, width: int, indent: str = "  ") -> list[str]:
     """Break a value the way a session may write it: at each space past a width, at any word.
 
     Parameters
@@ -58,6 +60,8 @@ def as_written(key: str, value: str, width: int) -> list[str]:
         The words of the trailer.
     width
         The width at which the session breaks, at the next space.
+    indent
+        The indent of each continued line.
 
     Returns
     -------
@@ -68,7 +72,7 @@ def as_written(key: str, value: str, width: int) -> list[str]:
 
     for word in value.split(" "):
         if len(lines[-1]) + 1 + len(word) > width and lines[-1].strip() != key:
-            lines.append(f"  {word}")
+            lines.append(f"{indent}{word}")
         else:
             lines[-1] = f"{lines[-1]} {word}"
 
@@ -76,7 +80,7 @@ def as_written(key: str, value: str, width: int) -> list[str]:
 
 
 def as_one_line(lines: list[str]) -> str:
-    """Read a trailer as one line, each break and the indent of its continued line as one space.
+    """Read a trailer as one line, as git unfolds it: each break and its indent as one space.
 
     Parameters
     ----------
@@ -88,16 +92,21 @@ def as_one_line(lines: list[str]) -> str:
     str
         The trailer as one line.
     """
-    return lines[0] + "".join(f" {line[2:]}" for line in lines[1:])
+    return lines[0] + "".join(" " + line.lstrip(" \t") for line in lines[1:])
 
 
-@given(key=st.sampled_from(KEYS), value=VALUES, width=st.integers(min_value=20, max_value=200))
+@given(
+    key=st.sampled_from(KEYS),
+    value=VALUES,
+    width=st.integers(min_value=20, max_value=200),
+    indent=INDENTS,
+)
 def test_wrap_trailer_should_keep_the_text_when_it_breaks_the_lines_again(
-    commit_checks: ModuleType, key: str, value: str, width: int
+    commit_checks: ModuleType, key: str, value: str, width: int, indent: str
 ) -> None:
     """Check that the trailer read as one line is equal, byte for byte, before and after."""
     # Arrange
-    lines = as_written(key, value, width)
+    lines = as_written(key, value, width, indent)
 
     # Act
     new_lines = commit_checks.wrap_trailer(lines)
@@ -106,13 +115,18 @@ def test_wrap_trailer_should_keep_the_text_when_it_breaks_the_lines_again(
     assert as_one_line(new_lines) == as_one_line(lines)
 
 
-@given(key=st.sampled_from(KEYS), value=VALUES, width=st.integers(min_value=20, max_value=200))
+@given(
+    key=st.sampled_from(KEYS),
+    value=VALUES,
+    width=st.integers(min_value=20, max_value=200),
+    indent=INDENTS,
+)
 def test_wrap_trailer_should_change_nothing_when_it_runs_a_second_time(
-    commit_checks: ModuleType, key: str, value: str, width: int
+    commit_checks: ModuleType, key: str, value: str, width: int, indent: str
 ) -> None:
     """Check that a second run leaves the lines of the first as they are."""
     # Arrange
-    lines = commit_checks.wrap_trailer(as_written(key, value, width))
+    lines = commit_checks.wrap_trailer(as_written(key, value, width, indent))
 
     # Act
     second = (
@@ -192,7 +206,11 @@ def test_wrap_trailer_should_keep_each_line_within_the_limit_when_its_words_are_
         ),
         (
             ["Why: a line that a tab", "\tgoes on, which git reads too."],
-            ["Why: a line that a tab", "\tgoes on, which git reads too."],
+            ["Why: a line that a tab goes on, which git reads too."],
+        ),
+        (
+            ["Why: and it fails when the", "        file ended with a CR."],
+            ["Why: and it fails when the file ended with a CR."],
         ),
     ],
 )

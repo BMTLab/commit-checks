@@ -140,6 +140,8 @@ LINE_END_WORD_PATTERN: Final = re.compile(
 )
 # A continued line of a trailer opens with this indent, as git reads it.
 CONTINUATION_INDENT: Final = "  "
+# git unfolds a continued line by dropping each space and tab at its start.
+GIT_INDENT_CHARACTERS: Final = " \t"
 # A token of a trailer: a code span or a quoted text is one token,
 # since git log --grep matches line by line and would miss a name split over two;
 # a backtick or a quote that opens no span stands as a character of its token.
@@ -1151,8 +1153,8 @@ def wrap_trailer(lines: Sequence[str]) -> list[str]:
     Returns
     -------
     list[str]
-        The new lines, which hold the same text, each break read as one space;
-        the lines as they are where a continued line opens with no indent of two spaces.
+        The new lines, which hold the same text as git unfolds it,
+        each break and the spaces and tabs at the start of a continued line as one space.
 
     Raises
     ------
@@ -1164,12 +1166,12 @@ def wrap_trailer(lines: Sequence[str]) -> list[str]:
 
         raise ValueError(message)
 
-    # A continued line that opens with a tab would not read its indent as one space.
-    if any(not line.startswith(CONTINUATION_INDENT) for line in lines[1:]):
+    # git goes on with a trailer only on a line that opens with a space or a tab.
+    if any(not line.startswith(tuple(GIT_INDENT_CHARACTERS)) for line in lines[1:]):
         return list(lines)
 
     indent = len(CONTINUATION_INDENT)
-    value = lines[0] + "".join(f" {line[indent:]}" for line in lines[1:])
+    value = lines[0] + "".join(" " + line.lstrip(GIT_INDENT_CHARACTERS) for line in lines[1:])
     parts = split_long_spans(split_tokens(value), LINE_LENGTH_LIMIT - indent)
     starts = [0, *best_breaks(parts)]
     ends = [*starts[1:], len(parts)]

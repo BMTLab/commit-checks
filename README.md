@@ -110,7 +110,8 @@ commit-checks file-format --fix notes.txt
 
 - `wrap-message FILE`: each trailer that git parses, in the last paragraph,
   whose line runs past 72 characters or ends with an article or a possessive,
-  is read as one line, each break and the indent of two spaces as one space,
+  is read as one line, as git unfolds it: each break, with the spaces and tabs
+  at the start of its continued line, as one space,
   and broken again: each line at most 72 characters, a continued line indented by two,
   a break at a single space only, at a pause first (after a comma, a semicolon,
   a colon or the end of a sentence, or before a conjunction, a relative pronoun
