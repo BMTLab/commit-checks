@@ -12,7 +12,8 @@ Exit codes:
   30 CC_ERR_REFERENCES,
   40 CC_ERR_TEMPORARY,
   50 CC_ERR_GIT,
-  60 CC_ERR_LINE_LENGTH.
+  60 CC_ERR_LINE_LENGTH,
+  70 CC_ERR_FILE_FORMAT.
 See: commit-checks --help, README.md, tests/.
 
 How it works:
@@ -58,6 +59,7 @@ CC_ERR_REFERENCES: Final = 30
 CC_ERR_TEMPORARY: Final = 40
 CC_ERR_GIT: Final = 50
 CC_ERR_LINE_LENGTH: Final = 60
+CC_ERR_FILE_FORMAT: Final = 70
 
 # git grep ends with 1 when nothing matches, which is no failure.
 GIT_GREP_NO_MATCH: Final = 1
@@ -130,6 +132,33 @@ REFERENCE_OPTIONS: Final = {
     "--variable": "--variable needs NAME=GLOB, such as MODULE_DIRECTORY=modules/*",
 }
 
+# The options of file-format, with what to do when one has no value.
+FILE_FORMAT_OPTIONS: Final = {
+    "--exclude": "--exclude needs a glob, such as tests/fixtures/**",
+}
+# The modes of a file and of a program in the index; a link or a submodule holds no text.
+FILE_MODES: Final = frozenset({"100644", "100755"})
+# git check-attr says this for an attribute that -text or binary turns off.
+ATTRIBUTE_UNSET: Final = "unset"
+BOM: Final = b"\xef\xbb\xbf"
+# The ASCII bytes that never stand in text, as file of libmagic reads them:
+# of the control bytes, only BEL, BS, the tab, LF, VT, FF, CR and ESC do.
+BINARY_BYTE_PATTERN: Final = re.compile(rb"[\x00-\x06\x0e-\x1a\x1c-\x1f\x7f]")
+# What the format takes from the end of a line: a form feed or a vertical tab stays,
+# as the page break of an older source file.
+LINE_END_SPACE: Final = b" \t\r"
+# Each run of LINE_END_SPACE at the end of a line holds one of these,
+# so a text without any needs no walk over its lines.
+LINE_END_MARKS: Final = (b" \n", b"\t\n", b"\r")
+# The files that keep their bytes, by their extension in any letter case, and why.
+KEPT_EXTENSIONS: Final = {
+    ".bat": "cmd.exe needs its CRLF",
+    ".cmd": "cmd.exe needs its CRLF",
+    ".ps1": "Windows PowerShell 5.1 may need its BOM",
+    ".diff": "a patch needs the spaces at the ends of its lines",
+    ".patch": "a patch needs the spaces at the ends of its lines",
+}
+
 # What to do next when git fails, by the kind of the failure.
 NEXT_STEP_NO_GIT: Final = "install git, or put it on PATH"
 NEXT_STEP_GIT_HANGS: Final = "end the other git of this repository, then try again"
@@ -156,6 +185,14 @@ Commands:
                        above the file, so modules/* stands for modules/m in modules/m/tests.
   temporary            The commit adds no temporary file, such as a .orig, .rej, .bak or .swp.
   untracked            List the untracked files, which the commit leaves out; never fails.
+  file-format [--exclude GLOB]...
+                       Each file that the commit adds or changes is UTF-8 without a BOM,
+                       with LF line ends, no space or tab at the end of a line,
+                       and a newline after its last line, with no blank line after it.
+                       A link, a binary file, a file that is no UTF-8 text,
+                       a .bat, .cmd, .ps1, .diff or .patch file,
+                       and a file that .gitattributes marks -text or binary keep their bytes;
+                       --exclude GLOB leaves out more files.
   --help               Print this help.
   --version            Print the version.
 
@@ -167,6 +204,7 @@ Exit codes:
   40  CC_ERR_TEMPORARY: the commit adds a temporary file
   50  CC_ERR_GIT: git failed, such as outside a repository
   60  CC_ERR_LINE_LENGTH: a line of the message is longer than {LINE_LENGTH_LIMIT} characters
+  70  CC_ERR_FILE_FORMAT: a file that the commit adds or changes breaks the file format
 """
 
 # endregion Constants
@@ -1118,6 +1156,319 @@ def untracked_paths() -> list[str]:
 
 # endregion Index
 
+# region File format
+
+
+@dataclass(frozen=True, slots=True)
+class StagedFile:
+    """A file that the commit adds or changes, and the ID of its blob in the index."""
+
+    path: str
+    object_id: str
+
+
+def staged_files(excludes: Sequence[str]) -> list[StagedFile]:
+    """Return the files whose bytes the staged commit adds or changes.
+
+    Parameters
+    ----------
+    excludes
+        The globs of the files to leave out, from the top of the repository.
+
+    Returns
+    -------
+    list[StagedFile]
+        Each file and program that the commit adds, copies or changes,
+        but no link, no submodule, and no file that only moves or changes its mode.
+    """
+    # -M finds renames and no copies, even where diff.renames asks for copies,
+    # so a copy comes as a new file, which the check reads.
+    arguments = ["diff", "--cached", "--raw", "-z", "--no-abbrev", "-M", "--diff-filter=AMRT"]
+    pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in excludes)]
+    fields = git_fields([*arguments, "--", *pathspecs])
+    files: list[StagedFile] = []
+    position = 0
+
+    while position < len(fields):
+        # Each change is ":OLD_MODE NEW_MODE OLD_ID NEW_ID STATUS", then its path;
+        # a rename gives the old path first, then the new one.
+        _, new_mode, old_id, new_id, status = fields[position].split(" ")
+        is_rename = status.startswith("R")
+        path = fields[position + 2] if is_rename else fields[position + 1]
+        position += 3 if is_rename else 2
+        # A move or a new mode keeps the bytes, so the commit changes no line of the file.
+        if new_mode in FILE_MODES and old_id != new_id:
+            files.append(StagedFile(path, new_id))
+
+    return files
+
+
+def unset_text_paths(paths: Sequence[str]) -> set[str]:
+    """Return the paths that .gitattributes of the index marks -text or binary.
+
+    Parameters
+    ----------
+    paths
+        Paths from the top of the repository.
+
+    Returns
+    -------
+    set[str]
+        Those whose attribute text is unset.
+    """
+    if not paths:
+        return set()
+
+    # check-attr reads each path from the current folder, and git diff gives it from the top.
+    top = run_git(["rev-parse", "--show-cdup"]).decode("utf-8", errors="surrogateescape").strip()
+    stdin = "".join(f"{top}{path}\0" for path in paths).encode("utf-8", errors="surrogateescape")
+    output = run_git(["check-attr", "--cached", "-z", "--stdin", "text"], stdin=stdin)
+
+    # With -z, each answer is PATH NUL ATTRIBUTE NUL VALUE NUL, in the order of the paths.
+    values = output.decode("utf-8", errors="surrogateescape").split("\0")[2::3]
+
+    return {path for path, value in zip(paths, values, strict=True) if value == ATTRIBUTE_UNSET}
+
+
+def staged_contents(object_ids: Sequence[str]) -> list[bytes]:
+    """Return the bytes of blobs of the index, from one run of git cat-file.
+
+    Parameters
+    ----------
+    object_ids
+        The IDs of the blobs.
+
+    Returns
+    -------
+    list[bytes]
+        The bytes of each blob, in the order of the IDs.
+    """
+    if not object_ids:
+        return []
+
+    stdin = "".join(f"{object_id}\n" for object_id in object_ids).encode()
+    output = run_git(["cat-file", "--batch"], stdin=stdin)
+    contents: list[bytes] = []
+    position = 0
+
+    # Each blob comes as "ID TYPE SIZE" and a newline, then its bytes and a newline.
+    for _ in object_ids:
+        start = output.index(b"\n", position) + 1
+        end = start + int(output[position : start - 1].rsplit(b" ", 1)[1])
+        contents.append(output[start:end])
+        position = end + 1
+
+    return contents
+
+
+def reason_to_keep(path: str, content: bytes) -> str | None:
+    """Tell why a file keeps its bytes, though the format does not hold for them.
+
+    Parameters
+    ----------
+    path
+        The path of the file.
+    content
+        Its bytes.
+
+    Returns
+    -------
+    str | None
+        The reason, or None for UTF-8 text that the format holds for.
+    """
+    if BINARY_BYTE_PATTERN.search(content):
+        return "it holds bytes that no text holds, as a binary file does"
+
+    # isascii runs in C, and most texts need no decode.
+    if not content.isascii():
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            return "it is no UTF-8 text, as UTF-16 or Latin-1"
+
+    return KEPT_EXTENSIONS.get(PurePosixPath(path).suffix.lower())
+
+
+def lines_phrase(numbers: Sequence[int]) -> str:
+    """Name the lines of a fault: one by its number, more by their count and the first.
+
+    Parameters
+    ----------
+    numbers
+        The numbers of the lines, from 1, in their order.
+
+    Returns
+    -------
+    str
+        Such as ``line 4``, or ``12 lines, the first is line 1``.
+    """
+    if len(numbers) == 1:
+        return f"line {numbers[0]}"
+
+    return f"{len(numbers)} lines, the first is line {numbers[0]}"
+
+
+def line_end_faults(lines: Sequence[bytes]) -> list[str]:
+    """Find the lines that end with a CR, a space or a tab.
+
+    Parameters
+    ----------
+    lines
+        The lines of a text, without their newlines.
+
+    Returns
+    -------
+    list[str]
+        A fault for the CRs and one for the spaces and the tabs, each with its lines.
+    """
+    cr_numbers: list[int] = []
+    space_numbers: list[int] = []
+
+    for number, line in enumerate(lines, start=1):
+        tail = line[len(line.rstrip(LINE_END_SPACE)) :]
+        if b"\r" in tail:
+            cr_numbers.append(number)
+        if b" " in tail or b"\t" in tail:
+            space_numbers.append(number)
+
+    faults: list[str] = []
+
+    if cr_numbers:
+        faults.append(f"a CR ends {lines_phrase(cr_numbers)}")
+    if space_numbers:
+        faults.append(f"a space or a tab ends {lines_phrase(space_numbers)}")
+
+    return faults
+
+
+def is_blank(line: bytes) -> bool:
+    """Tell whether a line holds nothing but what the format takes from the end of a line.
+
+    Parameters
+    ----------
+    line
+        A line, without its newline.
+
+    Returns
+    -------
+    bool
+        True for an empty line, or one of spaces, tabs and CRs alone.
+    """
+    return not line.strip(LINE_END_SPACE)
+
+
+def ending_faults(lines: Sequence[bytes], *, is_ended: bool) -> list[str]:
+    """Find the blank lines at the end of a text, and a last line without its newline.
+
+    Parameters
+    ----------
+    lines
+        The lines of a text, without their newlines.
+    is_ended
+        Whether a newline ends the last line.
+
+    Returns
+    -------
+    list[str]
+        At most one fault.
+    """
+    blank_count = sum(1 for _ in itertools.takewhile(is_blank, reversed(lines)))
+
+    if blank_count == 1:
+        return ["the file ends with a blank line"]
+
+    if blank_count > 1:
+        return [f"the file ends with {blank_count} blank lines"]
+
+    # A blank last line goes as a whole, so only a last line of text needs a newline.
+    if lines and not is_ended:
+        return ["the last line ends with no newline"]
+
+    return []
+
+
+def without_bom(content: bytes) -> bytes:
+    """Return bytes without the BOMs at their start.
+
+    Parameters
+    ----------
+    content
+        The bytes of a text.
+
+    Returns
+    -------
+    bytes
+        The bytes after the last BOM of the run at the start.
+    """
+    # A tool that adds a BOM to a file that has one leaves two:
+    # a fix that took one alone would leave a file that the check refuses again.
+    while content.startswith(BOM):
+        content = content[len(BOM) :]
+
+    return content
+
+
+def format_faults(content: bytes) -> list[str]:
+    """Find what a UTF-8 text breaks of the file format.
+
+    Parameters
+    ----------
+    content
+        The bytes of the text.
+
+    Returns
+    -------
+    list[str]
+        Each fault, such as ``a CR ends 12 lines, the first is line 1``; none for an empty file.
+    """
+    text = without_bom(content)
+    has_bom = len(text) < len(content)
+    # A newline ends the last line, so the split leaves an empty piece after it.
+    lines = text.split(b"\n")
+    is_ended = not lines[-1]
+
+    if is_ended:
+        lines.pop()
+
+    faults = ["the file starts with a BOM"] if has_bom else []
+
+    if any(mark in text for mark in LINE_END_MARKS) or text.endswith((b" ", b"\t")):
+        faults.extend(line_end_faults(lines))
+
+    faults.extend(ending_faults(lines, is_ended=is_ended))
+
+    return faults
+
+
+def check_file_format(excludes: Sequence[str]) -> list[str]:
+    """Find the faults of format in the files that the staged commit adds or changes.
+
+    Parameters
+    ----------
+    excludes
+        The globs of the files to leave out, from the top of the repository.
+
+    Returns
+    -------
+    list[str]
+        One finding per file and fault, as ``PATH: FAULT``.
+    """
+    files = staged_files(excludes)
+    unset_paths = unset_text_paths([file.path for file in files])
+    # .gitattributes keeps such a file byte for byte, so git needs to read no blob of it.
+    texts = [file for file in files if file.path not in unset_paths]
+    contents = staged_contents([file.object_id for file in texts])
+    findings: list[str] = []
+
+    for file, content in zip(texts, contents, strict=True):
+        if reason_to_keep(file.path, content) is None:
+            findings.extend(f"{file.path}: {fault}" for fault in format_faults(content))
+
+    return findings
+
+
+# endregion File format
+
 # region Commands
 
 
@@ -1219,13 +1570,19 @@ def command_line_length(arguments: Sequence[str]) -> int:
     return CC_ERR_LINE_LENGTH
 
 
-def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int]:
-    """Return an option of references, its value, and the position after them.
+def split_option(
+    command: str, options: Mapping[str, str], arguments: Sequence[str], position: int
+) -> tuple[str, str, int]:
+    """Return an option of a command, its value, and the position after them.
 
     Parameters
     ----------
+    command
+        The name of the command, such as ``references``.
+    options
+        The options that the command takes, each with what to do when it has no value.
     arguments
-        The command line after ``references``.
+        The command line after the name of the command.
     position
         Where the option stands, as ``--name value`` or ``--name=value``.
 
@@ -1241,8 +1598,8 @@ def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int
     """
     option, has_equals_sign, value = arguments[position].partition("=")
 
-    if option not in REFERENCE_OPTIONS:
-        message = f"references takes no argument {arguments[position]}"
+    if option not in options:
+        message = f"{command} takes no argument {arguments[position]}"
 
         raise UsageError(message)
 
@@ -1254,7 +1611,7 @@ def split_option(arguments: Sequence[str], position: int) -> tuple[str, str, int
     # An empty value, as from an unset variable, is a slip of the caller:
     # git reads an empty glob of --exclude as every file, which turned the check off.
     if not value:
-        raise UsageError(REFERENCE_OPTIONS[option])
+        raise UsageError(options[option])
 
     return option, value, next_position
 
@@ -1312,7 +1669,9 @@ def parse_reference_options(arguments: Sequence[str]) -> ReferenceOptions:
     position = 0
 
     while position < len(arguments):
-        option, value, position = split_option(arguments, position)
+        option, value, position = split_option(
+            "references", REFERENCE_OPTIONS, arguments, position
+        )
         if option == "--exclude":
             excludes.append(value)
         else:
@@ -1420,6 +1779,60 @@ def command_untracked(arguments: Sequence[str]) -> int:
     return 0
 
 
+def parse_file_format_options(arguments: Sequence[str]) -> tuple[str, ...]:
+    """Parse the options of the file-format command.
+
+    Parameters
+    ----------
+    arguments
+        The command line after ``file-format``.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The globs of ``--exclude GLOB``.
+    """
+    excludes: list[str] = []
+    position = 0
+
+    while position < len(arguments):
+        _, value, position = split_option("file-format", FILE_FORMAT_OPTIONS, arguments, position)
+        excludes.append(value)
+
+    return tuple(excludes)
+
+
+def command_file_format(arguments: Sequence[str]) -> int:
+    """Check the format of each file that the commit adds or changes.
+
+    Parameters
+    ----------
+    arguments
+        The options ``--exclude GLOB``.
+
+    Returns
+    -------
+    int
+        0, or CC_ERR_FILE_FORMAT when a finding comes up.
+    """
+    findings = check_file_format(parse_file_format_options(arguments))
+
+    if not findings:
+        return 0
+
+    write_lines(sys.stdout, findings)
+    report(
+        "bring each file to the format: UTF-8 without a BOM, LF line ends,",
+        "no space or tab at the end of a line,",
+        "and a newline after the last line, with no blank line after it;",
+        "commit that change of format alone, before the change of the text;",
+        "a file that must keep its bytes gets -text in .gitattributes,",
+        "or --exclude in the args of the hook in .pre-commit-config.yaml",
+    )
+
+    return CC_ERR_FILE_FORMAT
+
+
 def main(arguments: Sequence[str]) -> int:
     """Run the command that the command line names.
 
@@ -1444,6 +1857,7 @@ def main(arguments: Sequence[str]) -> int:
         "references": command_references,
         "temporary": command_temporary,
         "untracked": command_untracked,
+        "file-format": command_file_format,
     }
     first = arguments[0] if arguments else ""
 

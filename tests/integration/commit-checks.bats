@@ -738,6 +738,367 @@ done
 
 # endregion Temporary and untracked files
 
+# region File format
+
+#######################################
+# Check that a commit which adds a file out of the format fails, and names the fault.
+#
+# Arguments:
+#   1: The bytes of the file, with the escapes of printf %b.
+#   2: The finding on stdout.
+#######################################
+function a_fault_of_format_fails() {
+  # Arrange
+  printf '%b' "$1" >notes.txt
+  git add -- notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == "notes.txt: $2" ]]
+}
+
+bats_test_function --description 'a file that starts with a BOM fails' \
+  -- a_fault_of_format_fails '\xef\xbb\xbfalpha\n' 'the file starts with a BOM'
+bats_test_function --description 'a CRLF line end fails, and names its line' \
+  -- a_fault_of_format_fails 'alpha\nbeta\r\n' 'a CR ends line 2'
+bats_test_function --description 'a space at the end of a line fails, and names its line' \
+  -- a_fault_of_format_fails 'alpha \nbeta\n' 'a space or a tab ends line 1'
+bats_test_function --description 'a tab at the end of a line fails, and names its line' \
+  -- a_fault_of_format_fails 'alpha\nbeta\t\n' 'a space or a tab ends line 2'
+bats_test_function --description 'a last line without its newline fails' \
+  -- a_fault_of_format_fails 'alpha\nbeta' 'the last line ends with no newline'
+bats_test_function --description 'a blank line after the last line fails' \
+  -- a_fault_of_format_fails 'alpha\n\n' 'the file ends with a blank line'
+bats_test_function --description 'blank lines after the last line fail, and the finding counts them' \
+  -- a_fault_of_format_fails 'alpha\n\n\n' 'the file ends with 2 blank lines'
+bats_test_function --description 'a CRLF file fails on one line, with the count of its lines' \
+  -- a_fault_of_format_fails 'alpha\r\nbeta\r\ngamma\r\n' 'a CR ends 3 lines, the first is line 1'
+
+@test "each fault of each file stands on a line of its own, and stderr says what to do" {
+  # Arrange
+  printf '\xef\xbb\xbfalpha \n' >a.md
+  printf 'beta' >b.txt
+  printf 'gamma\n' >c.txt
+  git add -- a.md b.txt c.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  ((${#lines[@]} == 3))
+  [[ "${lines[0]}" == 'a.md: the file starts with a BOM' ]]
+  [[ "${lines[1]}" == 'a.md: a space or a tab ends line 1' ]]
+  [[ "${lines[2]}" == 'b.txt: the last line ends with no newline' ]]
+  [[ "${stderr}" == *'commit that change of format alone, before the change of the text;'* ]]
+  [[ "${stderr}" == *'a file that must keep its bytes gets -text in .gitattributes,'* ]]
+}
+
+@test "a file in the format passes, with a tab at the start of a line and a CR inside one" {
+  # Arrange
+  printf 'alpha\n\tbeta\ngamma\rdelta\n' >notes.txt
+  git add -- notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+#######################################
+# Check that a file which must keep its bytes passes, though they break the format.
+#
+# Arguments:
+#   1: The name of the file.
+#   2: Its bytes, with the escapes of printf %b.
+#######################################
+function a_file_that_keeps_its_bytes_passes() {
+  # Arrange
+  printf '%b' "$2" >"$1"
+  git add -- "$1"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+bats_test_function --description 'a .bat file keeps its CRLF' \
+  -- a_file_that_keeps_its_bytes_passes 'start.bat' 'echo off\r\n'
+bats_test_function --description 'a .cmd file keeps its CRLF' \
+  -- a_file_that_keeps_its_bytes_passes 'start.cmd' 'echo off\r\n'
+bats_test_function --description 'a .BAT file in capitals keeps its CRLF' \
+  -- a_file_that_keeps_its_bytes_passes 'START.BAT' 'echo off\r\n'
+bats_test_function --description 'a .ps1 file keeps its BOM' \
+  -- a_file_that_keeps_its_bytes_passes 'setup.ps1' '\xef\xbb\xbfWrite-Host\r\n'
+bats_test_function --description 'a .patch file keeps the spaces at the ends of its lines' \
+  -- a_file_that_keeps_its_bytes_passes 'fix.patch' ' context \n'
+bats_test_function --description 'a .diff file keeps the spaces at the ends of its lines' \
+  -- a_file_that_keeps_its_bytes_passes 'fix.diff' ' context \n'
+bats_test_function --description 'a UTF-16 file keeps its bytes' \
+  -- a_file_that_keeps_its_bytes_passes 'utf16.txt' '\xff\xfea\x00\r\x00\n\x00'
+bats_test_function --description 'a Latin-1 file keeps its bytes' \
+  -- a_file_that_keeps_its_bytes_passes 'latin1.txt' 'caf\xe9  \r\n'
+bats_test_function --description 'a binary file keeps its bytes' \
+  -- a_file_that_keeps_its_bytes_passes 'blob.bin' '\x00\x01\x02'
+bats_test_function --description 'an empty file passes' \
+  -- a_file_that_keeps_its_bytes_passes 'empty.txt' ''
+
+#######################################
+# Check that a file which .gitattributes keeps byte for byte passes.
+#
+# Arguments:
+#   1: The attribute, such as -text.
+#######################################
+function a_file_that_gitattributes_keeps_passes() {
+  # Arrange
+  commit_files '.gitattributes' "*.xml $1"
+  printf '<points>\r\n</points>\r\n' >positions.xml
+  git add -- positions.xml
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+for attribute in -text binary; do
+  bats_test_function --description "a file that .gitattributes marks ${attribute} keeps its bytes" \
+    -- a_file_that_gitattributes_keeps_passes "${attribute}"
+done
+
+@test "the attributes come from the index, so a .gitattributes that is not staged keeps no file" {
+  # Arrange
+  printf '*.xml -text\n' >.gitattributes
+  printf '<points>\r\n' >positions.xml
+  git add -- positions.xml
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == 'positions.xml: a CR ends line 1' ]]
+}
+
+@test "from a folder of the repository, the attributes still find the file from the top" {
+  # Arrange
+  commit_files '.gitattributes' '/data/positions.xml -text'
+  mkdir -- data folder
+  printf '<points>\r\n' >data/positions.xml
+  git add -- data/positions.xml
+  cd -- folder
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a link passes, though the path that it holds ends with no newline" {
+  # Arrange
+  printf 'alpha\n' >target.txt
+  ln -s -- target.txt link.txt
+  git add -- target.txt link.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a file that only the working tree breaks passes, since the index holds the commit" {
+  # Arrange
+  printf 'alpha\n' >notes.txt
+  git add -- notes.txt
+  printf 'alpha\r\n' >notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a file that only the index breaks fails, though the working tree is in the format" {
+  # Arrange
+  printf 'alpha\r\n' >notes.txt
+  git add -- notes.txt
+  printf 'alpha\n' >notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == 'notes.txt: a CR ends line 1' ]]
+}
+
+@test "a commit that touches no file out of the format passes in a repository of many" {
+  # Arrange
+  local number
+
+  for number in {1..5}; do
+    printf 'old\r\nline  \n\n' >"old-${number}.txt"
+  done
+  printf 'readme\n' >README.md
+  git add -- old-*.txt README.md
+  git commit -q -m 'Keep files out of the format'
+  printf 'more\n' >>README.md
+  printf 'new\n' >new.txt
+  git add -- README.md new.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a change to a file that was out of the format fails" {
+  # Arrange
+  printf 'old\r\n' >notes.txt
+  git add -- notes.txt
+  git commit -q -m 'Keep a file out of the format'
+  printf 'new\r\n' >>notes.txt
+  git add -- notes.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == 'notes.txt: a CR ends 2 lines, the first is line 1' ]]
+}
+
+@test "a move of a file out of the format passes, since the commit keeps its bytes" {
+  # Arrange
+  printf 'old\r\n' >old.txt
+  git add -- old.txt
+  git commit -q -m 'Keep a file out of the format'
+  git mv -- old.txt new.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a move with a change of a file out of the format fails at its new path" {
+  # Arrange
+  printf 'alpha\r\nbeta\r\ngamma\r\ndelta\r\n' >old.txt
+  git add -- old.txt
+  git commit -q -m 'Keep a file out of the format'
+  git mv -- old.txt new.txt
+  printf 'epsilon\r\n' >>new.txt
+  git add -- new.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == 'new.txt: a CR ends 5 lines, the first is line 1' ]]
+}
+
+@test "a new mode alone passes, since the commit keeps the bytes" {
+  # Arrange
+  printf 'echo old\r\n' >tool.sh
+  git add -- tool.sh
+  git commit -q -m 'Keep a file out of the format'
+  git update-index --chmod=+x -- tool.sh
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a deletion of a file out of the format passes" {
+  # Arrange
+  printf 'old\r\n' >old.txt
+  git add -- old.txt
+  git commit -q -m 'Keep a file out of the format'
+  git rm -q -- old.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "--exclude leaves a file out of the format check" {
+  # Arrange
+  mkdir -- fixtures
+  printf 'alpha\r\n' >fixtures/crlf.txt
+  git add -- fixtures/crlf.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --exclude 'fixtures/**'
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "a copy of the bytes of another file is a new file, though diff.renames asks for copies" {
+  # Arrange
+  printf 'alpha\r\nbeta\r\ngamma\r\n' >old.txt
+  git add -- old.txt
+  git commit -q -m 'Keep a file out of the format'
+  git config diff.renames copies
+  cp -- old.txt copy.txt
+  printf 'delta\r\n' >>old.txt
+  git add -- old.txt copy.txt
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  ((${#lines[@]} == 2))
+  [[ "${lines[0]}" == 'copy.txt: a CR ends 3 lines, the first is line 1' ]]
+}
+
+@test "a finding of format names a path that is no UTF-8 by its bytes" {
+  # Arrange
+  local name
+
+  printf -v name 'caf\xe9.txt'
+  printf 'alpha\r\n' >"${name}"
+  git add -- "${name}"
+
+  # Act
+  run --separate-stderr env LC_ALL=en_US.UTF-8 "${COMMIT_CHECKS}" file-format
+
+  # Assert
+  ((status == CC_ERR_FILE_FORMAT))
+  [[ "${output}" == "${name}: a CR ends line 1" ]]
+}
+
+# endregion File format
+
 # region Error model
 
 #######################################
@@ -785,6 +1146,12 @@ bats_test_function --description 'trailers with a folder for its message file en
   -- a_wrong_command_line_ends_with_usage 'cannot read the message file .' trailers .
 bats_test_function --description 'line-length with a folder for its message file ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'cannot read the message file .' line-length .
+bats_test_function --description 'file-format with a file but no option ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'file-format takes no argument README.md' file-format README.md
+bats_test_function --description 'file-format --exclude without a glob ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' file-format --exclude
+bats_test_function --description 'file-format --exclude with an empty glob ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--exclude needs a glob' file-format --exclude=
 
 @test "outside a repository, a check ends with CC_ERR_GIT" {
   # Arrange

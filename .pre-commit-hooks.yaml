@@ -46,3 +46,14 @@
   always_run: true
   verbose: true
   stages: [pre-commit]
+
+# It reads the files of the index itself, so pre-commit passes none,
+# and --exclude in args leaves files out, as it does for references.
+- id: file-format
+  name: the files that the commit adds or changes keep the file format
+  description: Each file that the commit adds or changes is UTF-8 without a BOM, with LF line ends, no space or tab at the end of a line, and a newline after its last line, with no blank line after it.
+  entry: commit-checks.py file-format
+  language: script
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

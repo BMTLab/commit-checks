@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Added
+
+- The hook `file-format`, and `commit-checks file-format [--exclude GLOB]...`,
+  check each file that the commit adds or changes, as the index holds it:
+  UTF-8 without a BOM, LF line ends, no space or tab at the end of a line,
+  and a newline after the last line, with no blank line after it.
+  A link, a binary file, a file that is no UTF-8 text,
+  a `.bat`, `.cmd`, `.ps1`, `.diff` or `.patch` file,
+  a file that `.gitattributes` marks `-text` or `binary`,
+  and a file that only moves or changes its mode keep their bytes.
+  It ends with the new code `CC_ERR_FILE_FORMAT` (70).
+
 ### Fixed
 
 - `commit-checks temporary` ended with a traceback and code 1

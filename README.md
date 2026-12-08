@@ -3,6 +3,7 @@
 The checks of git hooks that only a commit can make:
 the trailers of its message and the length of its lines,
 the references to the paths that it renames or deletes,
+the format of the files that it adds or changes,
 and the files that it adds or leaves out.
 
 [![CI][ci-badge]][ci]
@@ -27,6 +28,13 @@ and the files that it adds or leaves out.
 - The hook `untracked-files` lists the untracked files
   that the commit leaves out, since the change may need one of them;
   it never stops a commit.
+- The hook `file-format` checks each file that the commit adds or changes,
+  as the index holds it: UTF-8 without a BOM, LF line ends,
+  no space or tab at the end of a line,
+  and a newline after the last line, with no blank line after it.
+  Only a file that a commit touches has to move to the format,
+  so a repository that holds many older files out of it can take the hook at once,
+  where a check of the whole working tree would fail.
 - It needs nothing beyond Python and git,
   so pre-commit installs nothing for it,
   and it checks nothing that `make check` can check on the working tree.
@@ -49,6 +57,7 @@ repos:
       - id: references
       - id: temporary-files
       - id: untracked-files
+      - id: file-format
 ```
 
 The config also needs `default_install_hook_types: [pre-commit, commit-msg]`,
@@ -68,6 +77,7 @@ commit-checks line-length .git/COMMIT_EDITMSG
 commit-checks references --exclude 'docs/history/*.md'
 commit-checks temporary
 commit-checks untracked
+commit-checks file-format --exclude 'tests/fixtures/**'
 ```
 
 - `trailers FILE`: every trailer of the message in FILE
@@ -108,20 +118,35 @@ commit-checks untracked
   `.DS_Store` or `Thumbs.db`.
 - `untracked`: the untracked files that git does not ignore, one per line;
   past the first 20, a line on stderr counts the rest.
+- `file-format [--exclude GLOB]...`: each file that the commit adds, copies or changes
+  is UTF-8 without a BOM, with LF line ends, no space, tab or CR at the end of a line,
+  and a newline after its last line, with no blank line after it; an empty file passes.
+  A tab at the start of a line, a form feed, and a CR inside a line stay.
+  A file keeps its bytes when it is a link or a submodule,
+  holds a byte that no text holds, such as NUL,
+  is no UTF-8 text, such as UTF-16 or Latin-1,
+  ends with `.bat`, `.cmd`, `.ps1`, `.diff` or `.patch` in any letter case,
+  or has `-text` or `binary` in `.gitattributes`;
+  a file that only moves or changes its mode keeps its bytes too.
+  Each `--exclude` leaves out more files, by a glob from the top of the repository.
+  A finding names the file and the fault, and the count of its lines with the first one,
+  so a file of CRLF line ends takes one line:
+  `notes.txt: a CR ends 12 lines, the first is line 1`.
 
 Each finding is a line on stdout, and the lines on stderr say what to do.
 
 ## Exit codes
 
-| Code | Name                 | Meaning                                                  |
-| ---- | -------------------- | -------------------------------------------------------- |
-| `0`  | success              | no finding                                               |
-| `10` | `CC_ERR_USAGE`       | a wrong command line, or a message file it cannot read   |
-| `20` | `CC_ERR_TRAILERS`    | a line that looks like a trailer is none that git parses |
-| `30` | `CC_ERR_REFERENCES`  | a file names a path that the commit renames or deletes   |
-| `40` | `CC_ERR_TEMPORARY`   | the commit adds a temporary file                         |
-| `50` | `CC_ERR_GIT`         | git failed, such as outside a repository                 |
-| `60` | `CC_ERR_LINE_LENGTH` | a line of the message is longer than 72 characters       |
+| Code | Name                 | Meaning                                                       |
+| ---- | -------------------- | ------------------------------------------------------------- |
+| `0`  | success              | no finding                                                    |
+| `10` | `CC_ERR_USAGE`       | a wrong command line, or a message file it cannot read        |
+| `20` | `CC_ERR_TRAILERS`    | a line that looks like a trailer is none that git parses      |
+| `30` | `CC_ERR_REFERENCES`  | a file names a path that the commit renames or deletes        |
+| `40` | `CC_ERR_TEMPORARY`   | the commit adds a temporary file                              |
+| `50` | `CC_ERR_GIT`         | git failed, such as outside a repository                      |
+| `60` | `CC_ERR_LINE_LENGTH` | a line of the message is longer than 72 characters            |
+| `70` | `CC_ERR_FILE_FORMAT` | a file that the commit adds or changes breaks the file format |
 
 ## How it works
 
@@ -145,6 +170,14 @@ The other commands read the index, which holds what the commit adds:
 and `git grep --cached` finds the old paths in the files that the commit keeps.
 A directory that moves counts file by file,
 so a reference to the directory itself stays unchecked.
+`file-format` reads the index as well:
+`git diff --cached --raw` names each file that the commit adds or changes, with its blob,
+`git check-attr --cached` reads `.gitattributes` as the commit holds it,
+and one run of `git cat-file --batch` gives the bytes of every blob.
+So the working tree changes nothing,
+such as a file that `core.autocrlf` gives CRLF line ends at checkout.
+A byte that no text holds is a control byte of ASCII
+other than BEL, BS, the tab, LF, VT, FF, CR and ESC, as `file` reads text.
 
 ## Development
 

@@ -2,14 +2,15 @@
 
 commit-checks gives git hooks the checks that only a commit can make:
 the trailers of the message and the length of its lines,
-the references to the paths it moves, and the files it adds or leaves out.
+the references to the paths it moves, the format of the files it adds or changes,
+and the files it adds or leaves out.
 pre-commit runs it from `.pre-commit-hooks.yaml`,
 in the repositories that take its hooks.
 
 ## Map
 
 - `commit-checks.py`: the one script, in regions: Constants, Errors, git,
-  Message, Trailers, Line length, References, Index and Commands.
+  Message, Trailers, Line length, References, Index, File format and Commands.
 - `.pre-commit-hooks.yaml`: the hooks that a repository takes by their ids.
 - `tests/integration/commit-checks.bats`: the tests of the script,
   in throwaway repositories that `tests/support/test-helper.bash` makes.

@@ -72,6 +72,12 @@ repos:
         pass_filenames: false
         always_run: true
         verbose: true
+      - id: file-format
+        name: the files that the commit adds or changes keep the file format
+        entry: ./commit-checks.py file-format
+        language: script
+        pass_filenames: false
+        always_run: true
 
   - repo: local
     hooks:
