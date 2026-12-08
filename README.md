@@ -10,6 +10,12 @@ and the files that it adds or leaves out.
 
 ## Features
 
+- The commit-msg hook `wrap-message` breaks the lines of a trailer again, in place,
+  where one runs past 72 characters or ends with an article or a possessive,
+  so a session may write each trailer on one line:
+  at a pause first, after a comma or before a preposition, never after an article,
+  and never inside a code span or a quoted text that fits in a line,
+  so that `git log --grep` still finds a command or a message that a trailer names.
 - The commit-msg hook `trailers` finds each line that looks like a trailer
   but that git does not parse, such as a key of two words,
   a continuation without its indent,
@@ -63,6 +69,7 @@ repos:
   - repo: https://github.com/BMTLab/commit-checks
     rev: v1.3.0
     hooks:
+      - id: wrap-message
       - id: trailers
       - id: line-length
       - id: subject-in-imperative-mood
@@ -75,6 +82,9 @@ repos:
       - id: file-format
 ```
 
+`wrap-message` rewrites the file of the message, so it stands first among the hooks
+of the message in the config, before `committed` or any other one:
+pre-commit runs the hooks in the order of the config.
 The config also needs `default_install_hook_types: [pre-commit, commit-msg]`,
 so that `pre-commit install` sets up the hook of the message too.
 `pre-commit autoupdate --freeze` moves `rev` to the newest tag
@@ -87,6 +97,7 @@ pre-commit runs the commands while git makes a commit,
 and each one also runs by hand:
 
 ```bash
+commit-checks wrap-message .git/COMMIT_EDITMSG
 commit-checks trailers .git/COMMIT_EDITMSG
 commit-checks line-length .git/COMMIT_EDITMSG
 commit-checks line-ends .git/COMMIT_EDITMSG
@@ -97,6 +108,19 @@ commit-checks file-format --exclude 'tests/fixtures/**'
 commit-checks file-format --fix notes.txt
 ```
 
+- `wrap-message FILE`: each trailer that git parses, in the last paragraph,
+  whose line runs past 72 characters or ends with an article or a possessive,
+  is read as one line, each break and the indent of two spaces as one space,
+  and broken again: each line at most 72 characters, a continued line indented by two,
+  a break at a single space only, at a pause first (after a comma, a semicolon,
+  a colon or the end of a sentence, or before a conjunction, a relative pronoun
+  or a preposition), never after an article or a possessive and never after the key.
+  A code span or a quoted text stays on one line where it fits;
+  a token too long for any line, as a URL, stands alone on its line.
+  A trailer whose lines keep the rules keeps its breaks, so a second run changes nothing.
+  The subject, the rest of the body, the comments and the diff below the scissors
+  keep every byte, and so does a key that the config of git does not declare,
+  since git parses no trailer there. It ends with 0, also when it changes the file.
 - `trailers FILE`: every trailer of the message in FILE
   is one that git parses, and no blank line parts the trailers.
   A paragraph of prose may hold a line such as `Note: x`:

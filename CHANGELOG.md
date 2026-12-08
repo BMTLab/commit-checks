@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning][semver].
   with the new codes 80, 90, 100 and 110.
   A repository kept these rules before as `pygrep` hooks of its own config;
   the hooks read the lines that git keeps, so the diff of `git commit --verbose` stays out.
+- The commit-msg hook `wrap-message`, and `commit-checks wrap-message FILE`,
+  break the lines of each trailer again, in place, where one runs past 72 characters
+  or ends with an article or a possessive: at a pause first, never after an article,
+  and never inside a code span or a quoted text that fits in a line.
+  It comes first among the hooks of the message, so a session may write each trailer
+  on one line, and `line-length` and `line-ends` pass what it writes.
 
 ## [1.3.0] - 2026-12-08
 

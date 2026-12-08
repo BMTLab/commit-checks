@@ -3,7 +3,8 @@
 
 Usage: commit-checks COMMAND [ARGUMENT...]
 Effects: the checks read the index and the message of a commit, and change neither;
-  file-format --fix changes the files that it names, in place, and nothing else.
+  file-format --fix changes the files that it names, in place,
+  and wrap-message the file of the message, and nothing else.
 Dependencies: git 2.28 or newer, for --no-relative, and Python 3.10 or newer as python3.
 Exit codes:
   0 success,
@@ -32,6 +33,8 @@ How it works:
   file-format --fix brings a file to the format that the check of file-format reads,
   with the same exceptions, so --fix removes each fault that the check finds,
   where .gitattributes of the working tree and of the index agree.
+  wrap-message breaks the lines of a trailer again where one of them breaks line-length
+  or line-ends, by the same tests, so the hooks after it pass what it writes.
 
 Version: 1.3.0
 """
@@ -135,6 +138,96 @@ DASH_PATTERN: Final = re.compile(
 LINE_END_WORD_PATTERN: Final = re.compile(
     r"\s(a|(?i:the|an|its|his|their|our|your|my|whose))\s*$", re.ASCII
 )
+# A continued line of a trailer opens with this indent, as git reads it.
+CONTINUATION_INDENT: Final = "  "
+# A token of a trailer: a code span or a quoted text is one token,
+# since git log --grep matches line by line and would miss a name split over two;
+# a backtick or a quote that opens no span stands as a character of its token.
+TOKEN_PATTERN: Final = re.compile(r'(?:`[^`\n]*`|"[^"\n]*"|[^\s`"]|[`"])+')
+WORD_PATTERN: Final = re.compile(r"[A-Za-z]+")
+# A line may break after the end of a clause or a sentence.
+PAUSE_ENDINGS: Final = (",", ";", ":", ".", "!", "?")
+# A line may break before a word that opens a phrase:
+# a conjunction, a relative pronoun or a preposition.
+PAUSE_WORDS: Final = frozenset(
+    {
+        # Conjunctions.
+        "although",
+        "and",
+        "as",
+        "because",
+        "but",
+        "if",
+        "nor",
+        "once",
+        "or",
+        "since",
+        "so",
+        "than",
+        "though",
+        "unless",
+        "until",
+        "when",
+        "whether",
+        "while",
+        "yet",
+        # Relative pronouns.
+        "that",
+        "what",
+        "where",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        # Prepositions.
+        "about",
+        "above",
+        "across",
+        "after",
+        "against",
+        "along",
+        "among",
+        "around",
+        "at",
+        "before",
+        "behind",
+        "below",
+        "beside",
+        "between",
+        "beyond",
+        "by",
+        "despite",
+        "down",
+        "during",
+        "except",
+        "for",
+        "from",
+        "in",
+        "inside",
+        "into",
+        "like",
+        "near",
+        "of",
+        "off",
+        "on",
+        "onto",
+        "outside",
+        "over",
+        "past",
+        "per",
+        "through",
+        "throughout",
+        "to",
+        "toward",
+        "towards",
+        "under",
+        "upon",
+        "via",
+        "with",
+        "within",
+        "without",
+    }
+)
 
 # The files that editors, merge tools and patch leave behind.
 TEMPORARY_PATTERNS: Final = (
@@ -231,6 +324,10 @@ Usage: commit-checks COMMAND [ARGUMENT...]
 Check what nothing but a commit can show, for the git hooks of pre-commit.
 
 Commands:
+  wrap-message FILE    Break the lines of each trailer of the message in FILE again, in place,
+                       where one runs past {LINE_LENGTH_LIMIT} characters or ends with an article:
+                       at a pause first, never after an article or a possessive,
+                       and never inside a code span or a quoted text that fits in a line.
   trailers FILE        Every trailer of the commit message in FILE is one that git parses,
                        and no blank line parts the trailers.
   line-length FILE     No line of the message in FILE runs past {LINE_LENGTH_LIMIT} characters,
@@ -462,13 +559,16 @@ def is_comment(line: str, comments: Comments) -> bool:
     return comments.is_dropped and line.startswith(comments.prefix)
 
 
-def read_message(message: Path) -> str:
+def read_message(message: Path, *, errors: str = "replace") -> str:
     """Read the file of a commit message as bytes, and decode them as UTF-8.
 
     Parameters
     ----------
     message
         The file of the commit message, as the commit-msg hook gets it.
+    errors
+        What the decode does with a byte that is no UTF-8: a check replaces it,
+        and wrap-message keeps it as a surrogate, so that it writes the byte back.
 
     Returns
     -------
@@ -491,7 +591,7 @@ def read_message(message: Path) -> str:
 
         raise UsageError(problem) from error
 
-    return content.decode("utf-8", errors="replace")
+    return content.decode("utf-8", errors=errors)
 
 
 def message_lines(text: str, comments: Comments) -> list[tuple[int, str]]:
@@ -642,7 +742,8 @@ def parsed_keys(lines: Sequence[str]) -> list[str]:
     """
     # git log reads the trailers of a commit without the divider of a patch.
     message = "\n".join(lines) + "\n"
-    output = run_git(["interpret-trailers", "--parse", "--no-divider"], stdin=message.encode())
+    stdin = message.encode("utf-8", errors="surrogateescape")
+    output = run_git(["interpret-trailers", "--parse", "--no-divider"], stdin=stdin)
 
     trailers = output.decode("utf-8", errors="replace").split("\n")
 
@@ -874,6 +975,373 @@ class MessageRule:
 
 
 # endregion Message rules
+
+# region Wrap
+
+
+def split_tokens(value: str) -> list[tuple[str, str]]:
+    """Split the value of a trailer into its tokens, each with the space before it.
+
+    Parameters
+    ----------
+    value
+        The trailer as one line, its key first.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        Each token and the space before it, empty for the first,
+        so that joining them gives the value without the spaces at its end.
+    """
+    parts: list[tuple[str, str]] = []
+    end = 0
+
+    for match in TOKEN_PATTERN.finditer(value):
+        parts.append((value[end : match.start()], match.group()))
+        end = match.end()
+
+    return parts
+
+
+def split_long_spans(parts: Sequence[tuple[str, str]], room: int) -> list[tuple[str, str]]:
+    """Split each span that is longer than a line can hold at the spaces inside it.
+
+    Parameters
+    ----------
+    parts
+        The tokens, each with the space before it.
+    room
+        The characters that a continued line holds after its indent.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        The tokens, with each long span of code or of quoted text split into its words.
+    """
+    result: list[tuple[str, str]] = []
+
+    for separator, token in parts:
+        if len(token) <= room or " " not in token:
+            result.append((separator, token))
+            continue
+        end = 0
+        for place, match in enumerate(re.finditer(r"\S+", token)):
+            result.append((separator if place == 0 else token[end : match.start()], match.group()))
+            end = match.end()
+
+    return result
+
+
+def break_kind(parts: Sequence[tuple[str, str]], place: int) -> str | None:
+    """Tell whether a line may break before a token, and whether it breaks there at a pause.
+
+    Parameters
+    ----------
+    parts
+        The tokens of a trailer, each with the space before it, its key first.
+    place
+        The place of the token, from 1.
+
+    Returns
+    -------
+    str | None
+        ``pause`` after the end of a clause or before a word that opens a phrase,
+        ``plain`` at any other single space, and None where no break may stand:
+        at a space that is no single space, right after the key,
+        and after an article or a possessive, by the test of line-ends.
+
+    Raises
+    ------
+    ValueError
+        When place is no place of a token after the first.
+    """
+    if not 1 <= place < len(parts):
+        message = f"place must be a place of parts after the first, not {place} of {len(parts)}"
+
+        raise ValueError(message)
+
+    separator, token = parts[place]
+    previous = parts[place - 1][1]
+
+    if separator != " " or place == 1 or LINE_END_WORD_PATTERN.search(f" {previous}"):
+        return None
+
+    word = WORD_PATTERN.match(token.lstrip("(\"'`"))
+
+    if previous.endswith(PAUSE_ENDINGS) or (word and word.group().lower() in PAUSE_WORDS):
+        return "pause"
+
+    return "plain"
+
+
+def line_width(parts: Sequence[tuple[str, str]], start: int, end: int) -> int:
+    """Count the characters of the line that holds some tokens of a trailer.
+
+    Parameters
+    ----------
+    parts
+        The tokens, each with the space before it.
+    start
+        The place of the first token of the line.
+    end
+        The place after its last token.
+
+    Returns
+    -------
+    int
+        The characters, the indent of a continued line among them.
+    """
+    indent = 0 if start == 0 else len(CONTINUATION_INDENT)
+    tail = sum(len(separator) + len(token) for separator, token in parts[start + 1 : end])
+
+    return indent + len(parts[start][1]) + tail
+
+
+def best_breaks(parts: Sequence[tuple[str, str]]) -> list[int]:
+    """Choose where the lines of a trailer break.
+
+    A layout with fewer characters past LINE_LENGTH_LIMIT wins, so a token too long for any line,
+    as a URL, stands alone on its line; then one with fewer breaks at a plain space,
+    then one with fewer lines, then one whose lines are about as wide as each other,
+    by the least sum of the squared room left, the last line free.
+
+    Parameters
+    ----------
+    parts
+        The tokens of a trailer, each with the space before it, its key first.
+
+    Returns
+    -------
+    list[int]
+        The place of the first token of each line after the first.
+    """
+    count = len(parts)
+    kinds = [None, *(break_kind(parts, place) for place in range(1, count))]
+    # For each end, the cost of the best layout of the tokens before it, and its breaks.
+    best: dict[int, tuple[tuple[int, int, int, int], list[int]]] = {0: ((0, 0, 0, 0), [])}
+
+    for end in range(1, count + 1):
+        for start in range(end):
+            if start not in best or (start > 0 and kinds[start] is None):
+                continue
+            width = line_width(parts, start, end)
+            excess = max(0, width - LINE_LENGTH_LIMIT)
+            room = 0 if end == count or excess else (LINE_LENGTH_LIMIT - width) ** 2
+            (excess_sum, plain_count, line_count, room_sum), breaks = best[start]
+            cost = (
+                excess_sum + excess,
+                plain_count + (kinds[start] == "plain"),
+                line_count + 1,
+                room_sum + room,
+            )
+            if end not in best or cost < best[end][0]:
+                best[end] = (cost, [*breaks, start] if start > 0 else breaks)
+
+    return best[count][1]
+
+
+def wrap_trailer(lines: Sequence[str]) -> list[str]:
+    """Break the lines of one trailer again, at the pauses of its text.
+
+    Parameters
+    ----------
+    lines
+        The line of the key and its continued lines.
+
+    Returns
+    -------
+    list[str]
+        The new lines, which hold the same text, each break read as one space;
+        the lines as they are where a continued line opens with no indent of two spaces.
+
+    Raises
+    ------
+    ValueError
+        When lines is empty.
+    """
+    if not lines:
+        message = "lines must hold the line of a trailer, not []"
+
+        raise ValueError(message)
+
+    # A continued line that opens with a tab would not read its indent as one space.
+    if any(not line.startswith(CONTINUATION_INDENT) for line in lines[1:]):
+        return list(lines)
+
+    indent = len(CONTINUATION_INDENT)
+    value = lines[0] + "".join(f" {line[indent:]}" for line in lines[1:])
+    parts = split_long_spans(split_tokens(value), LINE_LENGTH_LIMIT - indent)
+    starts = [0, *best_breaks(parts)]
+    ends = [*starts[1:], len(parts)]
+    new_lines: list[str] = []
+
+    # A break takes the place of the single space before the first token of its line.
+    for start, end in zip(starts, ends, strict=True):
+        text = parts[start][1] + "".join(
+            f"{space}{token}" for space, token in parts[start + 1 : end]
+        )
+        new_lines.append(text if start == 0 else f"{CONTINUATION_INDENT}{text}")
+
+    return new_lines
+
+
+def breaks_a_line_rule(lines: Sequence[str]) -> bool:
+    """Tell whether a line of a trailer is too long or ends with an article or a possessive.
+
+    Parameters
+    ----------
+    lines
+        The lines of a trailer.
+
+    Returns
+    -------
+    bool
+        True when one of them breaks a rule that line-length or line-ends holds.
+    """
+    return any(
+        len(line) > LINE_LENGTH_LIMIT or LINE_END_WORD_PATTERN.search(line) for line in lines
+    )
+
+
+def last_paragraph(lines: Sequence[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Return the last paragraph of a message, where the trailers stand, but never its subject.
+
+    Parameters
+    ----------
+    lines
+        The number of each line in the file of the message, and the line.
+
+    Returns
+    -------
+    list[tuple[int, str]]
+        The lines of the last paragraph, or none where it holds the subject,
+        since git reads no trailer there.
+    """
+    end = len(lines)
+
+    while end > 0 and not lines[end - 1][1].strip():
+        end -= 1
+
+    start = end
+
+    while start > 0 and lines[start - 1][1].strip():
+        start -= 1
+
+    if start <= (subject_index(lines) or 0):
+        return []
+
+    return list(lines[start:end])
+
+
+def trailer_runs(
+    paragraph: Sequence[tuple[int, str]], keys: Sequence[str]
+) -> list[list[tuple[int, str]]]:
+    """Return the lines of each trailer that git parses: the line of its key and those it goes on.
+
+    Parameters
+    ----------
+    paragraph
+        The last paragraph, each line with its number in the file.
+    keys
+        The keys of the trailers that git parsed, in their order, in lower case.
+
+    Returns
+    -------
+    list[list[tuple[int, str]]]
+        Each trailer, as unparsed_lines tells a trailer from a line that git takes for none.
+    """
+    remaining = list(keys)
+    runs: list[list[tuple[int, str]]] = []
+    current: list[tuple[int, str]] | None = None
+
+    for number, line in paragraph:
+        if is_continuation(line):
+            if current is not None:
+                current.append((number, line))
+            continue
+        current = None
+        if TRAILER_LINE_PATTERN.match(line) and remaining and remaining[0] == trailer_key(line):
+            remaining.pop(0)
+            current = [(number, line)]
+            runs.append(current)
+
+    return runs
+
+
+def wrap_text(text: str, comments: Comments, keys: Sequence[str]) -> tuple[str, list[str]]:
+    """Break again each trailer of a message whose line is too long or ends with an article.
+
+    Parameters
+    ----------
+    text
+        The message as the hook reads it, comments and the diff of --verbose included.
+    comments
+        How git marks the comments, and whether it drops them.
+    keys
+        The keys of the trailers that git parses from the message, in lower case.
+
+    Returns
+    -------
+    tuple[str, list[str]]
+        The message, with each other byte where it was, and the keys of the trailers that changed.
+    """
+    raw_lines = text.split("\n")
+    wrapped: list[str] = []
+
+    # From the last trailer up, so that a new count of lines moves no number above it.
+    for run in reversed(trailer_runs(last_paragraph(message_lines(text, comments)), keys)):
+        numbers = [number for number, _ in run]
+        lines = [line for _, line in run]
+        # A comment between the lines of a trailer keeps the trailer as it is.
+        if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+            continue
+        if not breaks_a_line_rule(lines):
+            continue
+        new_lines = wrap_trailer(lines)
+        if new_lines != lines:
+            raw_lines[numbers[0] - 1 : numbers[-1]] = new_lines
+            wrapped.insert(0, lines[0].split(":", 1)[0])
+
+    return "\n".join(raw_lines), wrapped
+
+
+def wrap_message(message: Path) -> list[str]:
+    """Break again, in place, each trailer of a message file whose line breaks a rule.
+
+    Parameters
+    ----------
+    message
+        The file of the commit message, as the commit-msg hook gets it.
+
+    Returns
+    -------
+    list[str]
+        The keys of the trailers that changed.
+
+    Raises
+    ------
+    UsageError
+        When the file cannot be written.
+    """
+    # Each byte that is no UTF-8 goes back as it was.
+    text = read_message(message, errors="surrogateescape")
+    comments = comments_of_commit()
+    new_text, wrapped = wrap_text(text, comments, parsed_keys(kept_lines(text, comments)))
+
+    if not wrapped:
+        return []
+
+    try:
+        message.write_bytes(new_text.encode("utf-8", errors="surrogateescape"))
+    except OSError as error:
+        problem = f"cannot write the message file {message}: {error.strerror or error}"
+
+        raise UsageError(problem) from error
+
+    return wrapped
+
+
+# endregion Wrap
 
 # region References
 
@@ -2234,10 +2702,42 @@ def message_rules() -> tuple[MessageRule, ...]:
             CC_ERR_LINE_ENDS,
             (
                 "break each such line before its article or possessive,",
-                "so that the word stands on the line of its noun",
+                "so that the word stands on the line of its noun;",
+                "commit-checks wrap-message FILE does it for the trailers",
             ),
         ),
     )
+
+
+def command_wrap_message(arguments: Sequence[str]) -> int:
+    """Break again, in place, the trailers of the message in a file that break a rule of the lines.
+
+    Parameters
+    ----------
+    arguments
+        The file of the message, alone.
+
+    Returns
+    -------
+    int
+        0, also when it changed the file, since the hooks after it read the new text.
+
+    Raises
+    ------
+    UsageError
+        When the command line names no file, or more than one.
+    """
+    if len(arguments) != 1:
+        message = "wrap-message takes one file: the message of the commit"
+
+        raise UsageError(message)
+
+    wrapped = wrap_message(Path(arguments[0]))
+
+    if wrapped:
+        report(f"broke the lines of {', '.join(wrapped)} again, at pauses")
+
+    return 0
 
 
 def command_message_rule(rule: MessageRule, arguments: Sequence[str]) -> int:
@@ -2682,6 +3182,7 @@ def run_command(arguments: Sequence[str]) -> int:
         The exit status.
     """
     commands: dict[str, Callable[[Sequence[str]], int]] = {
+        "wrap-message": command_wrap_message,
         "trailers": command_trailers,
         "references": command_references,
         "temporary": command_temporary,

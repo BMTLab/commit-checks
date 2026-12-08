@@ -10,7 +10,8 @@ in the repositories that take its hooks.
 ## Map
 
 - `commit-checks.py`: the one script, in regions: Constants, Errors, git,
-  Message, Trailers, Line length, Message rules, References, Index, File format and Commands.
+  Message, Trailers, Line length, Message rules, Wrap, References, Index, File format
+  and Commands.
 - `.pre-commit-hooks.yaml`: the hooks that a repository takes by their ids.
 - `tests/integration/commit-checks.bats`: the tests of the script,
   in throwaway repositories that `tests/helpers/test-helper.bash` makes.
@@ -60,8 +61,11 @@ in the repositories that take its hooks.
 - Each function checks the values of its arguments first, such as an empty name
   or a place outside a line, and raises `ValueError` with the argument and its value;
   a value from the command line ends with `UsageError` before it reaches one.
-- `file-format --fix` is the one command that changes files:
+- `file-format --fix` and `wrap-message` are the commands that change files:
   every other command reads the index or the message and changes nothing.
+- `wrap-message` breaks a line only where `break_kind` lets it,
+  which takes the test of `line-ends` itself,
+  so the hooks after it can never refuse a line that it wrote.
 
 ## Exit codes
 

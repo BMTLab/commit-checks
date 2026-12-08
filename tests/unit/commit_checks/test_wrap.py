@@ -1,0 +1,273 @@
+"""Test how wrap-message breaks the lines of a trailer again, and keeps every other byte."""
+
+from types import ModuleType
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+# Words of a trailer, with the articles, possessives, pause words and punctuation
+# that the rules of the breaks read, a code span, a quoted text and a token too long for a line.
+WORDS = [
+    "the",
+    "a",
+    "an",
+    "its",
+    "their",
+    "whose",
+    "A",
+    "her",
+    "parser",
+    "lost",
+    "line",
+    "file",
+    "hook",
+    "message",
+    "test",
+    "run",
+    "check",
+    "and",
+    "which",
+    "of",
+    "in",
+    "with",
+    "before",
+    "end,",
+    "here;",
+    "this:",
+    "done.",
+    "(see",
+    "`git commit -F -`",
+    '"HOME: command not found"',
+    "`x`",
+    "https://github.com/BMTLab/commit-checks/actions/runs/48160740257/job/123456789",
+]
+PLAIN_WORDS = ["parser", "lost", "line", "file", "hook", "message", "and", "of", "end,", "done."]
+KEYS = ["Why:", "Changed:", "Verified:", "See:"]
+VALUES = st.lists(st.sampled_from(WORDS), min_size=1, max_size=40).map(" ".join)
+
+
+def as_written(key: str, value: str, width: int) -> list[str]:
+    """Break a value the way a session may write it: at each space past a width, at any word.
+
+    Parameters
+    ----------
+    key
+        The key of the trailer, with its colon.
+    value
+        The words of the trailer.
+    width
+        The width at which the session breaks, at the next space.
+
+    Returns
+    -------
+    list[str]
+        The line of the key and its continued lines.
+    """
+    lines = [key]
+
+    for word in value.split(" "):
+        if len(lines[-1]) + 1 + len(word) > width and lines[-1].strip() != key:
+            lines.append(f"  {word}")
+        else:
+            lines[-1] = f"{lines[-1]} {word}"
+
+    return lines
+
+
+def as_one_line(lines: list[str]) -> str:
+    """Read a trailer as one line, each break and the indent of its continued line as one space.
+
+    Parameters
+    ----------
+    lines
+        The lines of a trailer.
+
+    Returns
+    -------
+    str
+        The trailer as one line.
+    """
+    return lines[0] + "".join(f" {line[2:]}" for line in lines[1:])
+
+
+@given(key=st.sampled_from(KEYS), value=VALUES, width=st.integers(min_value=20, max_value=200))
+def test_wrap_trailer_should_keep_the_text_when_it_breaks_the_lines_again(
+    commit_checks: ModuleType, key: str, value: str, width: int
+) -> None:
+    """Check that the trailer read as one line is equal, byte for byte, before and after."""
+    # Arrange
+    lines = as_written(key, value, width)
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert as_one_line(new_lines) == as_one_line(lines)
+
+
+@given(key=st.sampled_from(KEYS), value=VALUES, width=st.integers(min_value=20, max_value=200))
+def test_wrap_trailer_should_change_nothing_when_it_runs_a_second_time(
+    commit_checks: ModuleType, key: str, value: str, width: int
+) -> None:
+    """Check that a second run leaves the lines of the first as they are."""
+    # Arrange
+    lines = commit_checks.wrap_trailer(as_written(key, value, width))
+
+    # Act
+    second = (
+        commit_checks.wrap_trailer(lines) if commit_checks.breaks_a_line_rule(lines) else lines
+    )
+
+    # Assert
+    assert second == lines
+
+
+@given(key=st.sampled_from(KEYS), value=VALUES)
+def test_wrap_trailer_should_end_no_line_with_an_article_when_another_word_follows(
+    commit_checks: ModuleType, key: str, value: str
+) -> None:
+    """Check that the test of line-ends passes each line but the last, which ends the text."""
+    # Arrange
+    lines = [f"{key} {value}"]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert not any(commit_checks.LINE_END_WORD_PATTERN.search(line) for line in new_lines[:-1])
+
+
+@given(
+    key=st.sampled_from(KEYS),
+    value=st.lists(st.sampled_from(PLAIN_WORDS), min_size=1, max_size=60).map(" ".join),
+)
+def test_wrap_trailer_should_keep_each_line_within_the_limit_when_its_words_are_short(
+    commit_checks: ModuleType, key: str, value: str
+) -> None:
+    """Check that no line runs past 72 characters where short words leave a break to take."""
+    # Arrange
+    lines = [f"{key} {value}"]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert all(len(line) <= commit_checks.LINE_LENGTH_LIMIT for line in new_lines)
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (
+            [
+                (
+                    "Why: the parser of the configuration lost the last line of a file when the"
+                    " file ended without a newline, so a key at the end went missing."
+                )
+            ],
+            [
+                "Why: the parser of the configuration lost the last line",
+                "  of a file when the file ended without a newline, so a key",
+                "  at the end went missing.",
+            ],
+        ),
+        (
+            [
+                (
+                    "See: the details of the run stand in"
+                    " https://github.com/BMTLab/commit-checks/actions/runs/48160740257/job/123456789"
+                    " and in the log."
+                )
+            ],
+            [
+                "See: the details of the run stand in",
+                "  https://github.com/BMTLab/commit-checks/actions/runs/48160740257/job/123456789",
+                "  and in the log.",
+            ],
+        ),
+        (
+            ["Why: a reason that ends a line with the", "  noun on the next one."],
+            ["Why: a reason that ends a line with the noun on the next one."],
+        ),
+        (
+            ["Why: a line that a tab", "\tgoes on, which git reads too."],
+            ["Why: a line that a tab", "\tgoes on, which git reads too."],
+        ),
+    ],
+)
+def test_wrap_trailer_should_break_at_a_pause_when_a_line_breaks_a_rule(
+    commit_checks: ModuleType, lines: list[str], expected: list[str]
+) -> None:
+    """Check a break before a word that opens a phrase, a URL alone, a join, and a tab kept."""
+    # Arrange: the lines of the case.
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert new_lines == expected
+
+
+def test_wrap_trailer_should_keep_a_code_span_on_one_line_when_it_fits(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that git log --grep still finds a command that a trailer names in a code span."""
+    # Arrange
+    span = "`git commit -F - <<'EOF' && git check-message`"
+    lines = [f"Verified: the hook passes the message, and the test runs {span} with it, here."]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert any(span in line for line in new_lines)
+
+
+def test_wrap_text_should_change_only_the_trailers_that_break_a_rule(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that the subject, the body, a good trailer, comments and the diff keep their bytes."""
+    # Arrange
+    long_subject = "Fix " + "x" * 80
+    long_trailer = "Why: " + " ".join(["word"] * 20)
+    text = "\n".join(
+        [
+            long_subject,
+            "",
+            "A body of prose " + "y" * 80,
+            "",
+            long_trailer,
+            "Verified: make check.",
+            "# a comment line of the editor " + "z" * 60,
+            "# ------------------------ >8 ------------------------",
+            "+ a line of the diff " + "w" * 80,
+            "",
+        ]
+    )
+    comments = commit_checks.Comments(prefix="#", is_dropped=True)
+
+    # Act
+    new_text, wrapped = commit_checks.wrap_text(text, comments, ["why", "verified"])
+
+    # Assert
+    old_lines, new_lines = text.split("\n"), new_text.split("\n")
+    assert wrapped == ["Why"]
+    assert new_lines[:4] == old_lines[:4]
+    assert new_lines[-5:] == old_lines[-5:]
+    assert as_one_line(new_lines[4:-5]) == long_trailer
+
+
+def test_wrap_text_should_change_nothing_when_git_parses_no_trailer(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that a line that git takes for no trailer keeps its bytes, however long."""
+    # Arrange
+    text = "Fix the parser\n\nWhy: " + " ".join(["word"] * 20) + "\n"
+    comments = commit_checks.Comments(prefix="#", is_dropped=True)
+
+    # Act
+    new_text, wrapped = commit_checks.wrap_text(text, comments, [])
+
+    # Assert
+    assert (new_text, wrapped) == (text, [])

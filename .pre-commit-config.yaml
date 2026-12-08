@@ -32,6 +32,16 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
 
+  # The message: wrap-message of this checkout first, since it rewrites the file
+  # that committed and the later hooks read.
+  - repo: local
+    hooks:
+      - id: wrap-message
+        name: break the lines of the trailers again, at pauses
+        entry: ./commit-checks.py wrap-message
+        language: script
+        stages: [commit-msg]
+
   # The message: the rules of committed.toml.
   # Without --fixup and --wip, the defaults of the hook,
   # it refuses fixup and WIP commits too, since main takes only finished ones.

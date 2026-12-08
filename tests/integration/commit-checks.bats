@@ -562,6 +562,99 @@ bats_test_function --description 'her at the end of a line passes, since it may 
 
 # endregion Message rules
 
+# region Wrap
+
+# A trailer of one line, as a session may write it, that runs past 72 characters.
+readonly LONG_TRAILER='Why: the parser of the configuration lost the last line of a file when the file ended without a newline, so a key at the end went missing.'
+
+@test "wrap-message breaks a long trailer at pauses, and line-length and line-ends then pass" {
+  # Arrange
+  local message
+
+  message="$(write_message 'Fix the parser' '' "${LONG_TRAILER}" 'Verified: make check.')"
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" wrap-message "${message}"
+
+  # Assert
+  ((status == 0))
+  [[ "${stderr}" == 'commit-checks: broke the lines of Why again, at pauses' ]]
+  file_holds "${message}" 'Fix the parser\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.\nVerified: make check.\n'
+  GIT_EDITOR=: "${COMMIT_CHECKS}" line-length "${message}"
+  GIT_EDITOR=: "${COMMIT_CHECKS}" line-ends "${message}"
+}
+
+@test "wrap-message leaves a message whose trailers keep the rules as it is, byte for byte" {
+  # Arrange
+  local message
+  local -r copy="${BATS_TEST_TMPDIR}/copy"
+
+  message="$(write_message 'Fix the parser' '' 'Why: a short reason,' '  on two lines.' 'Verified: make check.')"
+  cp -- "${message}" "${copy}"
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" wrap-message "${message}"
+
+  # Assert
+  ((status == 0))
+  [[ -z "${stderr}" ]]
+  cmp -- "${copy}" "${message}"
+}
+
+@test "wrap-message keeps a byte that is no UTF-8 in the subject" {
+  # Arrange
+  local -r message="${BATS_TEST_TMPDIR}/COMMIT_EDITMSG"
+
+  printf 'Fix caf\xe9\n\n%s\n' "${LONG_TRAILER}" >"${message}"
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" wrap-message "${message}"
+
+  # Assert
+  ((status == 0))
+  file_holds "${message}" 'Fix caf\xe9\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.\n'
+}
+
+@test "a commit-msg hook of git with wrap-message first commits the trailers broken again" {
+  # Arrange: a hook of git that wraps the message, then checks its lines, as pre-commit runs them.
+  local -r hook="${REPOSITORY}/.git/hooks/commit-msg"
+  local message
+  local committed
+
+  # shellcheck disable=SC2016 # The hook expands its own arguments when git runs it.
+  printf '#!/bin/sh\nset -e\n"$0.wrap" wrap-message "$1"\n"$0.wrap" line-length "$1"\n"$0.wrap" line-ends "$1"\n' >"${hook}"
+  ln -s -- "${COMMIT_CHECKS}" "${hook}.wrap"
+  chmod +x -- "${hook}"
+  printf 'readme\n' >README.md
+  git add -- README.md
+  message="$(write_message 'Add the readme' '' "${LONG_TRAILER}")"
+
+  # Act
+  run --separate-stderr git commit -q -F "${message}"
+
+  # Assert
+  ((status == 0))
+  committed="$(git log -1 --format=%B)"
+  [[ "${committed}" == $'Add the readme\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.' ]]
+}
+
+@test "wrap-message ends with CC_ERR_USAGE at a message file that it cannot write" {
+  # Arrange
+  local message
+
+  message="$(write_message 'Fix the parser' '' "${LONG_TRAILER}")"
+  chmod 444 -- "${message}"
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" wrap-message "${message}"
+
+  # Assert
+  ((status == CC_ERR_USAGE))
+  [[ "${stderr_lines[0]}" == "commit-checks: cannot write the message file ${message}: Permission denied" ]]
+}
+
+# endregion Wrap
+
 # region References
 
 @test "a reference to a renamed file fails, and names the file and the line" {
@@ -1699,6 +1792,10 @@ bats_test_function --description 'an unknown command ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'unknown command: lint' lint
 bats_test_function --description 'trailers without a file ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'trailers takes one file' trailers
+bats_test_function --description 'wrap-message without a file ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'wrap-message takes one file' wrap-message
+bats_test_function --description 'wrap-message with a message file that is missing ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'cannot read the message file missing-message' wrap-message missing-message
 bats_test_function --description 'line-length without a file ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'line-length takes one file' line-length
 bats_test_function --description '--exclude without a glob ends with CC_ERR_USAGE' \

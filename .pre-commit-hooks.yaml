@@ -5,6 +5,15 @@
 # Each one runs commit-checks.py as a script: the standard library is all it needs,
 # so pre-commit installs nothing for it.
 
+# It rewrites the file of the message, so it comes first among the hooks of the message:
+# pre-commit runs them in the order of the config, and each later one reads the new text.
+- id: wrap-message
+  name: break the lines of the trailers again, at pauses
+  description: Break the lines of each trailer of the message again, in place, where one runs past 72 characters or ends with an article or a possessive.
+  entry: commit-checks.py wrap-message
+  language: script
+  stages: [commit-msg]
+
 - id: trailers
   name: git parses every trailer of the message
   description: Every trailer of the message is one that git parses, in one block at the end.
