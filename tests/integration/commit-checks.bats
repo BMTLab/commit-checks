@@ -14,12 +14,10 @@ source "${BATS_TEST_DIRNAME}/../helpers/test-helper.bash"
 # Give the test a scratch home and an empty repository, and enter the repository.
 #######################################
 function setup() {
+  # sandbox_setup unsets GIT_EDITOR with every GIT_*, so a commit with an editor is the default;
+  # a test without one sets GIT_EDITOR=: as git does.
   sandbox_setup
   make_repository
-  # A commit with an editor is the default; a test without one sets GIT_EDITOR=: as git does.
-  unset GIT_EDITOR
-  # A misspelled name, such as that of an exit code, fails the test.
-  set -o nounset
 }
 
 # endregion Setup
@@ -35,6 +33,27 @@ function setup() {
   # Assert
   ((status == 0))
   [[ "${output}" == "${BATS_TEST_TMPDIR}/home"$'\n'"${BATS_TEST_TMPDIR}/home/.config" ]]
+}
+
+@test "no variable of git, of the locale or of color from the shell reaches a test" {
+  # Arrange
+  local name
+  local -a leaked=()
+
+  # Act
+  run --separate-stderr bash -c 'compgen -e'
+
+  # Assert
+  ((status == 0))
+  for name in "${lines[@]}"; do
+    case "${name}" in
+      GIT_CONFIG_GLOBAL | GIT_CONFIG_NOSYSTEM) ;;
+      GIT_* | LC_* | NO_COLOR) leaked+=("${name}") ;;
+      *) ;;
+    esac
+  done
+  ((${#leaked[@]} == 0))
+  [[ "${LANG}" == 'C.UTF-8' && "${TZ}" == 'UTC' ]]
 }
 
 # endregion Sandbox

@@ -68,15 +68,21 @@ read_exit_codes
 
 #######################################
 # Give the test a home, the folders of XDG, a TMPDIR and a folder of stand-ins
-# of its own, so that no test reaches a file of the user.
+# of its own, so that no test reaches a file of the user,
+# and an environment without the variables of the shell that runs the tests,
+# so that a test passes or fails the same way there as in CI.
+# It turns nounset on last, so a misspelled name fails the test.
 #
 # Globals:
 #   FAKE_HOME: Set to the scratch home, which HOME names too.
 #   FAKE_BIN: Set to an empty folder for stand-ins, which comes first on PATH.
 #   HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME, XDG_STATE_HOME,
 #   XDG_RUNTIME_DIR, TMPDIR, PATH: Exported for the scratch home.
-#   GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: Exported, so that git reads no config
-#     but that of the test repository.
+#   GIT_*: Unset, then GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM exported,
+#     so that git reads no config but that of the test repository.
+#   LC_*, NO_COLOR: Unset.
+#   LANG, TZ: Exported as C.UTF-8 and UTC.
+#   BATS_killer_pid: Set as a global, from the local of bats.
 #######################################
 function sandbox_setup() {
   FAKE_HOME="${BATS_TEST_TMPDIR}/home"
@@ -93,11 +99,27 @@ function sandbox_setup() {
   export TMPDIR="${BATS_TEST_TMPDIR}"
   export PATH="${FAKE_BIN}:${PATH}"
 
+  # git exports GIT_DIR to the commands that it runs, such as those of git rebase --exec
+  # and of its hooks: a git init in the sandbox then writes core.bare = true
+  # into the config of the repository that runs the tests.
+  # A shell exports others too, such as GIT_EDITOR, which commit-checks reads.
+  unset "${!GIT_@}"
   # GIT_CONFIG_GLOBAL wins over HOME, where the environment of the user sets it.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  # A desktop session may set an LC_* apart from LANG, such as a German LC_TIME,
+  # and the shell of an agent exports NO_COLOR.
+  unset "${!LC_@}" NO_COLOR
+  export LANG=C.UTF-8 TZ=UTC
 
   mkdir -p -- "${FAKE_HOME}" "${FAKE_BIN}"
   mkdir -m 0700 -- "${XDG_RUNTIME_DIR}"
+
+  # bats 1.14 keeps the PID of the countdown of BATS_TEST_TIMEOUT in a local
+  # of the function that runs a test, and its EXIT trap reads the name outside that function
+  # after a failed test: under nounset the trap dies, and the report loses the failed test.
+  # This function runs inside that one, so it copies the PID into a global of the same name.
+  declare -g BATS_killer_pid="${BATS_killer_pid-}"
+  set -o nounset
 }
 
 # endregion Sandbox
