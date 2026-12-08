@@ -147,6 +147,9 @@ GIT_INDENT_CHARACTERS: Final = " \t"
 # a backtick or a quote that opens no span stands as a character of its token.
 TOKEN_PATTERN: Final = re.compile(r'(?:`[^`\n]*`|"[^"\n]*"|[^\s`"]|[`"])+')
 WORD_PATTERN: Final = re.compile(r"[A-Za-z]+")
+# A value that ends with an address names a person, as Co-Authored-By or Signed-off-by:
+# GitHub reads one such line for each person, so wrap-message keeps it whole.
+IDENTITY_PATTERN: Final = re.compile(r"<[^<>\s]+>$")
 # A line may break after the end of a clause or a sentence.
 PAUSE_ENDINGS: Final = (",", ";", ":", ".", "!", "?")
 # A line may break before a word that opens a phrase:
@@ -1327,7 +1330,7 @@ def wrap_text(text: str, comments: Comments, keys: Sequence[str]) -> tuple[str, 
         # A comment between the lines of a trailer keeps the trailer as it is.
         if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
             continue
-        if not breaks_a_line_rule(lines):
+        if not breaks_a_line_rule(lines) or IDENTITY_PATTERN.search(lines[-1]):
             continue
         new_lines = wrap_trailer(lines)
         if new_lines != lines:

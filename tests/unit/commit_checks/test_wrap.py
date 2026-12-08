@@ -334,6 +334,23 @@ def test_wrap_text_should_change_only_the_trailers_that_break_a_rule(
     assert as_one_line(new_lines[4:-5]) == long_trailer
 
 
+def test_wrap_text_should_keep_a_line_of_an_author_when_it_runs_past_the_limit(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that a value ending with an address, as Co-Authored-By, keeps its one line."""
+    # Arrange
+    author = "Co-Authored-By: A Very Long Name Of A Coauthor <a.very.long.address@example.com>"
+    text = f"Fix the parser\n\nWhy: a reason.\n{author}\n"
+    comments = commit_checks.Comments(prefix="#", is_dropped=True)
+
+    # Act
+    new_text, wrapped = commit_checks.wrap_text(text, comments, ["why", "co-authored-by"])
+
+    # Assert
+    assert len(author) > commit_checks.LINE_LENGTH_LIMIT
+    assert (new_text, wrapped) == (text, [])
+
+
 def test_wrap_text_should_change_nothing_when_git_parses_no_trailer(
     commit_checks: ModuleType,
 ) -> None:

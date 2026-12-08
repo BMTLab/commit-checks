@@ -118,7 +118,9 @@ commit-checks file-format --fix notes.txt
   or a preposition), never after an article or a possessive and never after the key.
   A code span or a quoted text stays on one line where it fits;
   a token too long for any line, as a URL, stands alone on its line.
-  A trailer whose lines keep the rules keeps its breaks, so a second run changes nothing.
+  A trailer whose lines keep the rules keeps its breaks, so a second run changes nothing,
+  and so does a trailer whose value ends with an address, as `Co-Authored-By: Name <mail>`:
+  GitHub reads one such line for each person.
   The subject, the rest of the body, the comments and the diff below the scissors
   keep every byte, and so does a key that the config of git does not declare,
   since git parses no trailer there. It ends with 0, also when it changes the file.
