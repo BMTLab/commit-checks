@@ -28,7 +28,7 @@ How it works:
   with the same exceptions, so --fix removes each fault that the check finds,
   where .gitattributes of the working tree and of the index agree.
 
-Version: 1.2.0
+Version: 1.3.0
 """
 
 # Python 3.13 and older evaluate annotations when a def runs,
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 # region Constants
 
 PROGRAM: Final = "commit-checks"
-VERSION: Final = "1.2.0"
+VERSION: Final = "1.3.0"
 
 CC_ERR_USAGE: Final = 10
 CC_ERR_TRAILERS: Final = 20

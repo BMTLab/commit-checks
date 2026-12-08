@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
 
 - The hook `file-format`, and `commit-checks file-format [--exclude GLOB]...`,
@@ -168,7 +170,8 @@ and this project adheres to [Semantic Versioning][semver].
 
 [keepachangelog]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/BMTLab/commit-checks/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/BMTLab/commit-checks/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/BMTLab/commit-checks/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/BMTLab/commit-checks/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/BMTLab/commit-checks/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/BMTLab/commit-checks/compare/v1.1.2...v1.1.3
