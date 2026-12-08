@@ -1785,8 +1785,8 @@ def read_named_file(name: str) -> tuple[Path, bytes]:
         raise UsageError(message) from error
 
 
-def is_in_a_repository(folder: Path) -> bool:
-    """Tell whether a folder lies in a repository, by a .git in it or in a folder above it.
+def is_in_a_working_tree(folder: Path) -> bool:
+    """Tell whether a folder lies in the working tree of a repository.
 
     Parameters
     ----------
@@ -1796,7 +1796,8 @@ def is_in_a_repository(folder: Path) -> bool:
     Returns
     -------
     bool
-        True where git would find a repository, as it looks for one upward.
+        True where a .git stands in the folder or in a folder above it, as git looks upward,
+        and the folder lies outside every .git, where git keeps its own files.
 
     Raises
     ------
@@ -1807,6 +1808,10 @@ def is_in_a_repository(folder: Path) -> bool:
         message = f"folder must be an absolute path, not {folder}"
 
         raise ValueError(message)
+
+    # Inside .git, as .git/info, git check-attr fails: such a file lies in no working tree.
+    if ".git" in folder.parts:
+        return False
 
     return any((parent / ".git").exists() for parent in (folder, *folder.parents))
 
@@ -1843,9 +1848,10 @@ def unset_text_targets(targets: Sequence[Path]) -> set[Path]:
 
     # Each folder may lie in a repository of its own, so git runs in the folder.
     for folder, files in folders.items():
-        # Outside a repository no .gitattributes holds, and git check-attr fails;
+        # Outside a working tree, as outside a repository or inside .git,
+        # no .gitattributes holds, and git check-attr fails;
         # inside one, each failure of git counts, so a broken config keeps every file.
-        if not is_in_a_repository(folder):
+        if not is_in_a_working_tree(folder):
             continue
         command = ["-C", str(folder), "check-attr"]
         flags = text_unset_flags(command, [file.name for file in files])

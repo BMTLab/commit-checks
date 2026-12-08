@@ -29,7 +29,7 @@ WRONG_CALLS: list[tuple[str, tuple[Any, ...], Mapping[str, Any], str]] = [
     ("staged_contents", (["HEAD"],), {}, "object_ids"),
     ("lines_phrase", ([],), {}, "numbers"),
     ("lines_phrase", ([0, 2],), {}, "numbers"),
-    ("is_in_a_repository", (Path("relative"),), {}, "folder"),
+    ("is_in_a_working_tree", (Path("relative"),), {}, "folder"),
     ("unset_text_targets", ([Path("/a/b.txt"), Path("c.txt")],), {}, "targets"),
     ("fix_file_format", ([],), {}, "names"),
     ("fix_file_format", (["a.txt", ""],), {}, "names"),

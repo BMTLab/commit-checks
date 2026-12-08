@@ -1443,6 +1443,19 @@ bats_test_function --description '--fix leaves a Latin-1 file as it is' \
   file_holds positions.xml '<points>\r\n'
 }
 
+# Regression: --fix ended with CC_ERR_GIT at a file inside .git, which lies in no working tree.
+@test "--fix brings a file inside .git to the format, since no .gitattributes holds there" {
+  # Arrange
+  printf 'alpha \n' >.git/info/exclude
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" file-format --fix -- .git/info/exclude
+
+  # Assert
+  ((status == 0))
+  file_holds .git/info/exclude 'alpha\n'
+}
+
 @test "--fix names a pipe as no regular file, and never waits to read it" {
   # Arrange
   mkfifo -- pipe
