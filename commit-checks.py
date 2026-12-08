@@ -128,6 +128,8 @@ VARIABLE_NAME_PATTERN: Final = re.compile(VARIABLE_NAME)
 VARIABLE_BEFORE_SLASH_PATTERN: Final = re.compile(
     rf"\{{({VARIABLE_NAME})\}}|\$\(({VARIABLE_NAME})\)|\$({VARIABLE_NAME})"
 )
+# The variable of the home folder, which ~/ at the start of a path stands for too.
+HOME_VARIABLE: Final = "HOME"
 # A part of a glob that holds one of these characters is a wildcard, as fnmatch reads it.
 WILDCARD_PATTERN: Final = re.compile(r"[*?\[]")
 # The options of references, with what to do when one has no value.
@@ -188,6 +190,9 @@ Commands:
                        A path after ${{NAME}}/ counts from the folder that --variable gives NAME:
                        each part of GLOB up to its last * takes the folder at its place
                        above the file, so modules/* stands for modules/m in modules/m/tests.
+                       A path after ~/ or ${{HOME}}/ names a file of the home,
+                       not one of the repository,
+                       unless --variable HOME=GLOB names the folder that mirrors the home.
   temporary            The commit adds no temporary file, such as a .orig, .rej, .bak or .swp.
   untracked            List the untracked files, which the commit leaves out; never fails.
   file-format [--exclude GLOB]...
@@ -907,23 +912,51 @@ def paths_of_variables(
 
     paths: list[str] = []
 
-    # The walk back stops at the brace of ${NAME}, but takes the letters of $NAME,
-    # so the slash after a variable lies at the head of the path or after it.
     for slash in range(head, start):
-        if text[slash] != "/":
-            continue
-        opener = max(text.rfind("$", 0, slash), text.rfind("{", 0, slash))
-        if opener < 0:
-            continue
-        variable = VARIABLE_BEFORE_SLASH_PATTERN.fullmatch(text, opener, slash)
-        if variable is None:
-            continue
-        folder = variable_folders.get(next(group for group in variable.groups() if group))
+        folder = variable_folders.get(variable_before_slash(text, slash) or "")
         if folder is not None:
             # normpath folds a ../ after the variable, as in ${MODULE_DIRECTORY}/../m/x.py.
             paths.append(posixpath.normpath(f"{folder}{text[slash:end]}"))
 
     return paths
+
+
+def variable_before_slash(text: str, slash: int) -> str | None:
+    """Return the name of the variable that stands right before a slash of a path.
+
+    Parameters
+    ----------
+    text
+        The line.
+    slash
+        A place in the line.
+
+    Returns
+    -------
+    str | None
+        The name, as NAME of ``${NAME}/``, ``$NAME/``, ``$(NAME)/`` or ``{NAME}/``,
+        and HOME for a ``~/`` that opens a path, as the shell reads it;
+        None where no slash stands at the place, or no variable stands before it.
+    """
+    if text[slash] != "/":
+        return None
+
+    # A ~ after a letter of a path, as in a~/x, is a part of the name of a folder.
+    is_tilde = text[slash - 1 : slash] == "~"
+    if is_tilde and (slash == 1 or not PATH_CHARACTER.fullmatch(text[slash - 2])):
+        return HOME_VARIABLE
+
+    # The walk back stops at the brace of ${NAME}, but takes the letters of $NAME,
+    # so the slash after a variable lies at the head of the path or after it.
+    opener = max(text.rfind("$", 0, slash), text.rfind("{", 0, slash))
+    variable = (
+        VARIABLE_BEFORE_SLASH_PATTERN.fullmatch(text, opener, slash) if opener >= 0 else None
+    )
+
+    if variable is None:
+        return None
+
+    return next(group for group in variable.groups() if group)
 
 
 def ends_an_indexed_path(
@@ -971,6 +1004,13 @@ def ends_an_indexed_path(
     tails = (path[slash + 1 :] for slash in range(start - 1 - head) if path[slash] == "/")
 
     if path in indexed_paths or any(tail in indexed_paths for tail in tails):
+        return True
+
+    # A path after ~/ or $HOME/ names a file of the home, as ~/.claude/settings.json does,
+    # which no file of the repository is, unless --variable HOME=GLOB names its mirror.
+    variables = {variable_before_slash(text, slash) for slash in range(head, start)}
+
+    if HOME_VARIABLE in variables and HOME_VARIABLE not in variable_folders:
         return True
 
     # Only --variable tells what a variable holds: any other may stand for the root,

@@ -114,6 +114,10 @@ commit-checks file-format --fix notes.txt
   so it passes after a move of `scripts/x.py` there.
   A variable that no `--variable` names may stand for the root,
   so `${ROOT}/scripts/x.py` still names `scripts/x.py`.
+  A path after `~/`, `$HOME/`, `${HOME}/` or `$(HOME)/` names a file of the home,
+  so `~/.claude/settings.json` names no file of the repository;
+  `--variable HOME=GLOB` names the folder of the repository that mirrors the home,
+  as `HOME=.` for a repository whose root is a home.
   `--variable` only lets a mention pass, and finds none:
   after a move of `modules/m/scripts/x.py` to `scripts/x.py`,
   the hook looks for the old path as text, so it misses `${MODULE_DIRECTORY}/scripts/x.py`.

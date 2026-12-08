@@ -122,10 +122,10 @@ def test_ends_an_indexed_path_should_be_false_when_no_indexed_path_ends_with_the
     commit_checks: ModuleType, lead: str
 ) -> None:
     """Check that a name passes only as the end of an indexed path, whatever comes before it."""
-    # Arrange
+    # Arrange: HOME stands for a folder, so that a path of the home also needs the index.
     name = "scripts/x.py"
     text = f"{lead}/{name}"
-    folders = {"MODULE_DIRECTORY": "modules/m"}
+    folders = {"MODULE_DIRECTORY": "modules/m", "HOME": "home"}
 
     # Act
     result = commit_checks.ends_an_indexed_path(
@@ -141,10 +141,10 @@ def test_ends_an_indexed_path_should_be_false_when_no_slash_stands_before_the_na
     commit_checks: ModuleType, lead: str
 ) -> None:
     """Check that only a slash before the old path lets it end the new path of the index."""
-    # Arrange
+    # Arrange: HOME stands for a folder, so that a path of the home also needs the index.
     name = "scripts/x.py"
     text = f"{lead}{name}"
-    folders = {"MODULE_DIRECTORY": "modules/m"}
+    folders = {"MODULE_DIRECTORY": "modules/m", "HOME": "home"}
 
     # Act
     result = commit_checks.ends_an_indexed_path(
@@ -181,6 +181,54 @@ def test_ends_an_indexed_path_should_be_true_when_a_known_variable_makes_an_inde
     result = commit_checks.ends_an_indexed_path(
         text, start, name, {"modules/m/scripts/x.py"}, folders
     )
+
+    # Assert
+    assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("~/scripts/x.py", True),
+        ("`~/scripts/x.py`", True),
+        ('"$HOME/scripts/x.py"', True),
+        ('"${HOME}/scripts/x.py"', True),
+        ("$(HOME)/scripts/x.py", True),
+        ("~/.config/scripts/x.py", True),
+        ("a~/scripts/x.py", False),
+        ("/~/scripts/x.py", False),
+        ('"$HOMEDIR/scripts/x.py"', False),
+        ("scripts/x.py", False),
+    ],
+)
+def test_ends_an_indexed_path_should_be_true_when_the_path_lies_in_the_home(
+    commit_checks: ModuleType, text: str, *, expected: bool
+) -> None:
+    """Check that ~/ and HOME before a path name the home, which holds no file of the root."""
+    # Arrange
+    name = "scripts/x.py"
+    start = text.rindex(name)
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(text, start, name, set(), {})
+
+    # Assert
+    assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("indexed_paths", "expected"), [({"home/scripts/x.py"}, True), (set(), False)]
+)
+def test_ends_an_indexed_path_should_take_the_home_from_variable_home_when_it_names_one(
+    commit_checks: ModuleType, indexed_paths: set[str], *, expected: bool
+) -> None:
+    """Check that --variable HOME=GLOB makes ~/ stand for the folder of the repository."""
+    # Arrange
+    text = "~/scripts/x.py"
+    name = "scripts/x.py"
+
+    # Act
+    result = commit_checks.ends_an_indexed_path(text, 2, name, indexed_paths, {"HOME": "home"})
 
     # Assert
     assert result is expected

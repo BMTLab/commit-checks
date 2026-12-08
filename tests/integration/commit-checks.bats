@@ -564,6 +564,69 @@ bats_test_function --description 'a carriage return inside a line leaves the lin
   [[ "${output}" == 'modules/m/tests/x.bats:1: names scripts/x.py, which this commit renames to modules/m/scripts/x.py' ]]
 }
 
+#######################################
+# Check that a path after a mark of the home names a file of the home,
+# so the deletion of the file of the same path at the root of the repository passes.
+#
+# Arguments:
+#   1: The line that names the file of the home.
+#######################################
+function a_path_of_the_home_is_no_reference() {
+  # Arrange
+  commit_files '.claude/settings.json' '{}' 'README.md' "$1"
+  git rm -q -- .claude/settings.json
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+# Regression: references read ~/.claude/settings.json as the deleted file of the root.
+# shellcheck disable=SC2016 # The line of the test holds the backticks of Markdown, which never run.
+bats_test_function --description 'a path after ~/ names a file of the home, not one of the root' \
+  -- a_path_of_the_home_is_no_reference 'In `~/.claude/settings.json`, for both events'
+# shellcheck disable=SC2016 # The line of the test names HOME as text, which never expands.
+bats_test_function --description 'a path after the variable HOME of the shell names a file of the home' \
+  -- a_path_of_the_home_is_no_reference 'cat "$HOME/.claude/settings.json"'
+# shellcheck disable=SC2016 # The line of the test names HOME as text, which never expands.
+bats_test_function --description 'a path after the variable HOME in braces names a file of the home' \
+  -- a_path_of_the_home_is_no_reference 'cat "${HOME}/.claude/settings.json"'
+# shellcheck disable=SC2016 # The line of the test names HOME as text, which never expands.
+bats_test_function --description 'a path after the variable HOME of make names a file of the home' \
+  -- a_path_of_the_home_is_no_reference 'cat $(HOME)/.claude/settings.json'
+
+# shellcheck disable=SC2016 # The line of the test holds the backticks of Markdown, which never run.
+@test "the deleted path without a mark of the home still names the file of the root" {
+  # Arrange: a line in the form that a CLAUDE.md gives a file of its repository.
+  commit_files '.claude/settings.json' '{}' \
+    'CLAUDE.md' '- `.claude/settings.json`: the plugin settings of a session here'
+  git rm -q -- .claude/settings.json
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'CLAUDE.md:1: names .claude/settings.json, which this commit deletes' ]]
+}
+
+# shellcheck disable=SC2016 # The line of the test holds the backticks of Markdown, which never run.
+@test "--variable HOME=. makes a path after ~/ name the file of the root again" {
+  # Arrange: a repository whose root is a home.
+  commit_files '.bashrc' 'alias ll=ls' 'README.md' 'Edit `~/.bashrc`.'
+  git rm -q -- .bashrc
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --variable 'HOME=.'
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'README.md:1: names .bashrc, which this commit deletes' ]]
+}
+
 @test "a file that takes an extension keeps its name, and its new path is no reference to the old one" {
   # Arrange
   commit_files 'bin/tool' 'Tool.' 'README.md' 'Run tool, or edit bin/tool.sh.'
