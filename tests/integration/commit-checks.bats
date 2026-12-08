@@ -421,6 +421,147 @@ bats_test_function --description 'a carriage return inside a line leaves the lin
 
 # endregion Line length
 
+# region Message rules
+
+# The characters that the rule of dashes refuses, from their bytes,
+# so that none of them stands in this file.
+readonly EN_DASH=$'\xe2\x80\x93' EM_DASH=$'\xe2\x80\x94' LEFT_GUILLEMET=$'\xc2\xab'
+
+#######################################
+# Check that a rule of the lines of a message refuses a message, and names the line.
+#
+# Arguments:
+#   1: The command of the rule.
+#   2: The name of its exit code.
+#   3: The finding on stdout.
+#   4...: The lines of the message.
+#######################################
+function a_rule_of_the_lines_fails() {
+  # Arrange
+  local -r command="$1" code_name="$2" expected="$3"
+  local message
+
+  message="$(write_message "${@:4}")"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" "${command}" "${message}"
+
+  # Assert
+  ((status == ${!code_name}))
+  [[ "${output}" == "${expected}" ]]
+}
+
+bats_test_function --description 'a subject that starts with a word in -ed fails' \
+  -- a_rule_of_the_lines_fails imperative-mood CC_ERR_MOOD \
+  'line 1 starts with Added, no verb in the imperative mood: Added the parser' 'Added the parser'
+bats_test_function --description 'a subject that starts with a word in -s fails' \
+  -- a_rule_of_the_lines_fails imperative-mood CC_ERR_MOOD \
+  'line 1 starts with Adds, no verb in the imperative mood: Adds the parser' 'Adds the parser'
+bats_test_function --description 'a subject that starts with a word in -ing fails' \
+  -- a_rule_of_the_lines_fails imperative-mood CC_ERR_MOOD \
+  'line 1 starts with Adding, no verb in the imperative mood: Adding the parser' 'Adding the parser'
+bats_test_function --description 'a body right under the subject fails' \
+  -- a_rule_of_the_lines_fails blank-line CC_ERR_BLANK_LINE \
+  'line 2 follows the subject with no blank line between them: Why: a reason.' \
+  'Fix the parser' 'Why: a reason.'
+bats_test_function --description 'an en dash in the message fails, and is named' \
+  -- a_rule_of_the_lines_fails dashes CC_ERR_DASHES \
+  "line 3 holds the en dash: Why: a reason ${EN_DASH} and more." \
+  'Fix the parser' '' "Why: a reason ${EN_DASH} and more."
+bats_test_function --description 'a guillemet in the message fails, and is named' \
+  -- a_rule_of_the_lines_fails dashes CC_ERR_DASHES \
+  "line 3 holds the left-pointing double angle quotation mark: Why: ${LEFT_GUILLEMET}x." \
+  'Fix the parser' '' "Why: ${LEFT_GUILLEMET}x."
+bats_test_function --description 'a line that ends with an article fails, and names the word' \
+  -- a_rule_of_the_lines_fails line-ends CC_ERR_LINE_ENDS \
+  'line 3 ends with the: Why: the parser lost the' \
+  'Fix the parser' '' 'Why: the parser lost the' '  last line.'
+bats_test_function --description 'a line that ends with a possessive fails, and names the word' \
+  -- a_rule_of_the_lines_fails line-ends CC_ERR_LINE_ENDS \
+  'line 3 ends with its: Why: the parser lost its' \
+  'Fix the parser' '' 'Why: the parser lost its' '  last line.'
+
+#######################################
+# Check that a rule of the lines of a message passes a message that keeps it.
+#
+# Arguments:
+#   1: The command of the rule.
+#   2...: The lines of the message.
+#######################################
+function a_rule_of_the_lines_passes() {
+  # Arrange
+  local -r command="$1"
+  local message
+
+  message="$(write_message "${@:2}")"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" "${command}" "${message}"
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+bats_test_function --description 'a verb whose own ending looks like -ed passes as a subject' \
+  -- a_rule_of_the_lines_passes imperative-mood 'Need a test of the parser'
+bats_test_function --description 'a verb that ends with -us passes as a subject' \
+  -- a_rule_of_the_lines_passes imperative-mood 'Focus the window'
+bats_test_function --description 'a blank line after the subject passes' \
+  -- a_rule_of_the_lines_passes blank-line 'Fix the parser' '' 'Why: a reason.'
+bats_test_function --description 'a subject alone passes the rule of the blank line' \
+  -- a_rule_of_the_lines_passes blank-line 'Fix the lexer'
+bats_test_function --description 'straight quotes and a hyphen pass' \
+  -- a_rule_of_the_lines_passes dashes 'Fix the parser' '' "Why: a \"quote\", 'one' and a-b."
+bats_test_function --description 'a capital A at the end of a line passes, since it may be a name' \
+  -- a_rule_of_the_lines_passes line-ends 'Fix the parser' '' 'Why: as in plan A'
+bats_test_function --description 'her at the end of a line passes, since it may be an object' \
+  -- a_rule_of_the_lines_passes line-ends 'Fix the parser' '' 'Why: we ask her'
+
+@test "a comment with a dash passes where git drops the comments" {
+  # Arrange: a commit with an editor, the default of setup.
+  local message
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.' "# a comment ${EM_DASH} dropped")"
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" dashes "${message}"
+
+  # Assert
+  ((status == 0))
+}
+
+@test "a comment with a dash fails under git commit -F, which keeps it" {
+  # Arrange
+  local message
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.' "# a comment ${EM_DASH} kept")"
+
+  # Act
+  GIT_EDITOR=: run --separate-stderr "${COMMIT_CHECKS}" dashes "${message}"
+
+  # Assert
+  ((status == CC_ERR_DASHES))
+}
+
+@test "the diff of git commit --verbose stays out of the rules of the lines" {
+  # Arrange: a diff that ends a line with the, and holds an en dash.
+  local message
+
+  message="$(write_message 'Fix the parser' '' 'Why: a reason.' \
+    '# ------------------------ >8 ------------------------' \
+    '+ ends with the' "+ holds ${EN_DASH} a dash")"
+
+  # Act
+  # shellcheck disable=SC2016 # The snippet expands its arguments in a shell of its own.
+  run --separate-stderr bash -c '"$1" line-ends "$2" && "$1" dashes "$2"' _ "${COMMIT_CHECKS}" "${message}"
+
+  # Assert
+  ((status == 0))
+}
+
+# endregion Message rules
+
 # region References
 
 @test "a reference to a renamed file fails, and names the file and the line" {
@@ -1719,7 +1860,7 @@ bats_test_function --description 'a reader of stderr that stops early ends the r
 
 @test "every exit code stands in the card, the help and the README" {
   # Arrange
-  local name value help_text
+  local name value help_text help_pattern
   local -a violations=()
 
   help_text="$("${COMMIT_CHECKS}" --help)"
@@ -1730,7 +1871,9 @@ bats_test_function --description 'a reader of stderr that stops early ends the r
     if ! grep -qE "^  ${value} ${name}[,.]$" "${COMMIT_CHECKS}"; then
       violations+=("${name}: missing from the card")
     fi
-    if [[ "${help_text}" != *"${value}  ${name}:"* ]]; then
+    # A code of three digits takes one space before its name, so the names stand in a column.
+    help_pattern="[[:space:]]${value} +${name}:"
+    if [[ ! "${help_text}" =~ ${help_pattern} ]]; then
       violations+=("${name}: missing from --help")
     fi
     if ! grep -qE "^\| +\`${value}\` +\| +\`${name}\` +\|" "${PROJECT_ROOT}/README.md"; then

@@ -1,7 +1,7 @@
 # commit-checks
 
 The checks of git hooks that only a commit can make:
-the trailers of its message and the length of its lines,
+the trailers of its message, the length of its lines and the other rules of its lines,
 the references to the paths that it renames or deletes,
 the format of the files that it adds or changes,
 and the files that it adds or leaves out.
@@ -18,6 +18,14 @@ and the files that it adds or leaves out.
   the subject too, that is longer than 72 characters;
   only a line that holds a URL may run past.
   It counts characters, not bytes, so a Cyrillic letter counts once.
+- Four more commit-msg hooks hold the rules of the lines of the message:
+  `subject-in-imperative-mood` finds a subject that starts with a word
+  that ends with -ed, -ing or -s, as Added or Adds;
+  `blank-line-after-subject` finds a body with no blank line after the subject;
+  `message-without-dashes-or-curly-quotes` finds an en or em dash, a curly or low quote
+  or a guillemet; and `line-ends-without-articles-or-possessives` finds a line
+  that ends with an article or a possessive, whose noun would stand on the next line.
+  Each reads the lines that git keeps, so the diff of `git commit --verbose` stays out.
 - The hook `references` finds each line of the index
   that still names a path that the commit renames or deletes,
   so a move leaves no stale reference behind;
@@ -57,6 +65,10 @@ repos:
     hooks:
       - id: trailers
       - id: line-length
+      - id: subject-in-imperative-mood
+      - id: blank-line-after-subject
+      - id: message-without-dashes-or-curly-quotes
+      - id: line-ends-without-articles-or-possessives
       - id: references
       - id: temporary-files
       - id: untracked-files
@@ -77,6 +89,7 @@ and each one also runs by hand:
 ```bash
 commit-checks trailers .git/COMMIT_EDITMSG
 commit-checks line-length .git/COMMIT_EDITMSG
+commit-checks line-ends .git/COMMIT_EDITMSG
 commit-checks references --exclude 'docs/history/*.md'
 commit-checks temporary
 commit-checks untracked
@@ -91,6 +104,15 @@ commit-checks file-format --fix notes.txt
 - `line-length FILE`: no line of the message in FILE,
   the subject included, is longer than 72 characters.
   A line that holds a URL, such as `See: https://...`, may run past.
+- `imperative-mood FILE`: the subject, the first line that holds text,
+  starts with no word of letters that ends with -ed, -ing or -s,
+  apart from a word that ends with -as, -is, -ss or -us, as Focus,
+  and from the verbs whose own ending looks alike, as Need, Feed or Bring.
+- `blank-line FILE`: the line after the subject is blank.
+- `dashes FILE`: no line holds an en or em dash, a curly single or double quote,
+  a low quote or a guillemet.
+- `line-ends FILE`: no line ends with a, the, an, its, his, their, our, your, my or whose,
+  in any letter case but that of a capital A, which may be a name, as in "plan A".
 - `references [--exclude GLOB]... [--variable NAME=GLOB]...`: no file of the index names a path
   that the commit renames or deletes, by its path,
   or by its file name when no other file of the index has that name.
@@ -164,11 +186,15 @@ Each finding is a line on stdout, and the lines on stderr say what to do.
 | `50`  | `CC_ERR_GIT`         | git failed, such as outside a repository                        |
 | `60`  | `CC_ERR_LINE_LENGTH` | a line of the message is longer than 72 characters              |
 | `70`  | `CC_ERR_FILE_FORMAT` | a file that the commit adds or changes breaks the file format   |
+| `80`  | `CC_ERR_MOOD`        | the subject starts with no verb in the imperative mood          |
+| `90`  | `CC_ERR_BLANK_LINE`  | no blank line parts the subject from the body                   |
+| `100` | `CC_ERR_DASHES`      | a line of the message holds a dash or a curly quote             |
+| `110` | `CC_ERR_LINE_ENDS`   | a line of the message ends with an article or a possessive      |
 | `141` | closed pipe          | the reader of stdout or of stderr stopped early, as `head` does |
 
 ## How it works
 
-`trailers` and `line-length` drop the lines that git drops:
+`trailers`, `line-length` and the four rules of the lines drop the lines that git drops:
 the diff of `git commit --verbose`, and the comments of the message.
 A comment starts with `#`,
 or with `core.commentChar` where the git config sets it,
@@ -183,6 +209,10 @@ a message counts as one from an editor.
 that `git interpret-trailers --parse` reads from it,
 and `line-length` counts the characters of each line,
 without the spaces at its end, which git drops too.
+The four rules of the lines were patterns of `pygrep` in the config of each repository before;
+on 2896 messages of the repositories of the maintainer they give the same answers as the patterns,
+which differ only where `pygrep` reads a line that git drops or keeps another way:
+the diff of `--verbose`, which holds no `#`, and a comment that `-m` or `-F` keeps.
 The other commands read the index, which holds what the commit adds:
 `git diff --cached` gives the renames and the deletions,
 and `git grep --cached` finds the old paths in the files that the commit keeps.

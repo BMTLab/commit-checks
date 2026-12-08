@@ -13,8 +13,9 @@
 # A repository is pinned to a commit, with its version in a comment,
 # as `pre-commit autoupdate --freeze` writes it;
 # Dependabot moves both together, as it does for the actions.
-# The first local block runs the checks of this checkout;
-# the second holds patterns, which pre-commit matches itself.
+# The two local blocks run the commands of this checkout:
+# the first those of the index and of trailers and line-length,
+# the second the rules of the lines of the message, which were patterns of pygrep before.
 
 default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
@@ -81,39 +82,25 @@ repos:
 
   - repo: local
     hooks:
-      # The subject starts with a verb in the imperative mood:
-      # "Add", never "Added", "Adds" or "Adding".
-      # committed 1.1.11 has this rule, but looks the word up as written,
-      # in a lowercase word list, so a capitalized subject always passes it.
-      # Here the ending decides, except for verbs whose own ending looks alike.
+      # The rules of the lines of the message, run from this checkout as the hooks
+      # that other repositories take by their ids; committed checks the rest.
       - id: subject-in-imperative-mood
         name: the subject starts in the imperative mood
-        entry: |-
-          (?x) \A
-          (?! (?: Bleed | Breed | Embed | Exceed | Feed | Need | Proceed
-                | Seed | Shed | Speed | Succeed
-                | Bring | Ping | Ring | Sing | Spring | String | Swing | Wing
-              ) \b )
-          [A-Za-z]+ (?: ed | ing | [^aisu\W]s ) \b
-        language: pygrep
-        args: [--multiline]
+        entry: ./commit-checks.py imperative-mood
+        language: script
         stages: [commit-msg]
-
-      # A blank line parts the subject from the body:
-      # git takes everything up to the first blank line as the subject.
       - id: blank-line-after-subject
         name: a blank line after the subject
-        entry: '\A[^#\n][^\n]*\n[^#\n]'
-        language: pygrep
-        args: [--multiline]
+        entry: ./commit-checks.py blank-line
+        language: script
         stages: [commit-msg]
-
-      # The dashes and the quotes that CLAUDE.md forbids stay out of messages
-      # as they stay out of files: the en and em dash, the curly single and double quotes,
-      # the low quote and the guillemets. pygrep matches bytes, so the pattern
-      # spells them in UTF-8; a comment line starts with #, and an editor drops it.
       - id: message-without-dashes-or-curly-quotes
         name: no dash or curly quote in the message
-        entry: '^(?!#).*(?:\xe2\x80[\x93\x94\x98\x99\x9c\x9d\x9e]|\xc2[\xab\xbb])'
-        language: pygrep
+        entry: ./commit-checks.py dashes
+        language: script
+        stages: [commit-msg]
+      - id: line-ends-without-articles-or-possessives
+        name: a line of the message breaks at a pause, never after an article or a possessive
+        entry: ./commit-checks.py line-ends
+        language: script
         stages: [commit-msg]

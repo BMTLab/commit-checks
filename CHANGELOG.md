@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Added
+
+- The commit-msg hooks `subject-in-imperative-mood`, `blank-line-after-subject`,
+  `message-without-dashes-or-curly-quotes` and `line-ends-without-articles-or-possessives`,
+  and the commands `imperative-mood`, `blank-line`, `dashes` and `line-ends`,
+  with the new codes 80, 90, 100 and 110.
+  A repository kept these rules before as `pygrep` hooks of its own config;
+  the hooks read the lines that git keeps, so the diff of `git commit --verbose` stays out.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

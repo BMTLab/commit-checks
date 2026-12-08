@@ -14,12 +14,17 @@ Exit codes:
   50 CC_ERR_GIT,
   60 CC_ERR_LINE_LENGTH,
   70 CC_ERR_FILE_FORMAT,
+  80 CC_ERR_MOOD,
+  90 CC_ERR_BLANK_LINE,
+  100 CC_ERR_DASHES,
+  110 CC_ERR_LINE_ENDS,
   141 the reader of stdout or of stderr stopped early, as head does.
 See: commit-checks --help, README.md, tests/.
 
 How it works:
   pre-commit runs each command from .pre-commit-hooks.yaml while git makes a commit:
-  trailers and line-length on the message, and the other commands on the index,
+  trailers, line-length and the other rules of the lines on the message,
+  and the other commands on the index,
   which holds what the commit adds to the history.
   Each finding is a line on stdout, and the last lines on stderr say what to do.
   A check that also holds for the working tree, such as a linter or a test,
@@ -36,6 +41,7 @@ Version: 1.3.0
 from __future__ import annotations
 
 import fnmatch
+import functools
 import io
 import itertools
 import os
@@ -46,6 +52,7 @@ import signal
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import], git is the point
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, TextIO
@@ -66,6 +73,10 @@ CC_ERR_TEMPORARY: Final = 40
 CC_ERR_GIT: Final = 50
 CC_ERR_LINE_LENGTH: Final = 60
 CC_ERR_FILE_FORMAT: Final = 70
+CC_ERR_MOOD: Final = 80
+CC_ERR_BLANK_LINE: Final = 90
+CC_ERR_DASHES: Final = 100
+CC_ERR_LINE_ENDS: Final = 110
 
 # The status of a run whose reader of stdout or of stderr stopped early, as head does.
 CLOSED_PIPE_STATUS: Final = 128 + signal.SIGPIPE
@@ -91,6 +102,39 @@ NO_EDITOR: Final = ":"
 LINE_LENGTH_LIMIT: Final = 72
 # A URL cannot break, so a line that holds one may run past the limit.
 URL_PATTERN: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S")
+# A subject that starts with a word ending in -ed, -ing or -s reads as no verb
+# in the imperative mood: "Add", never "Added", "Adds" or "Adding".
+# The verbs whose own ending looks alike stay out, as Need and Bring;
+# a word ending in -as, -is, -ss or -us, as Focus, is no third person.
+# The pattern of the hook that repositories kept in their own config before, as it was.
+MOOD_PATTERN: Final = re.compile(
+    r"""
+    (?! (?: Bleed | Breed | Embed | Exceed | Feed | Need | Proceed
+          | Seed | Shed | Speed | Succeed
+          | Bring | Ping | Ring | Sing | Spring | String | Swing | Wing
+        ) \b )
+    [A-Za-z]+ (?: ed | ing | [^aisu\W]s ) \b
+    """,
+    re.VERBOSE | re.ASCII,
+)
+# The dashes and the quotes that the style of the maintainer keeps out of messages:
+# the en and em dash, the curly single and double quotes, the low quote and the guillemets.
+# re reads \N{NAME} itself, so no such character stands in this file.
+DASH_PATTERN: Final = re.compile(
+    r"[\N{EN DASH}\N{EM DASH}"
+    r"\N{LEFT SINGLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK}"
+    r"\N{LEFT DOUBLE QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}"
+    r"\N{DOUBLE LOW-9 QUOTATION MARK}"
+    r"\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}"
+    r"\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}]"
+)
+# A line breaks where a reader would pause, so it ends with no article or possessive,
+# whose noun would then stand on the next line.
+# A capital A stays out, since it is also a name, as in "plan A",
+# and so does "her", which is also an object, as in "ask her".
+LINE_END_WORD_PATTERN: Final = re.compile(
+    r"\s(a|(?i:the|an|its|his|their|our|your|my|whose))\s*$", re.ASCII
+)
 
 # The files that editors, merge tools and patch leave behind.
 TEMPORARY_PATTERNS: Final = (
@@ -191,6 +235,11 @@ Commands:
                        and no blank line parts the trailers.
   line-length FILE     No line of the message in FILE runs past {LINE_LENGTH_LIMIT} characters,
                        apart from a line that holds a URL.
+  imperative-mood FILE The subject starts with a verb in the imperative mood, as Add,
+                       never with a word that ends with -ed, -ing or -s, as Added or Adds.
+  blank-line FILE      A blank line parts the subject from the body.
+  dashes FILE          No line holds an en or em dash, a curly quote or a guillemet.
+  line-ends FILE       No line ends with an article or a possessive, as a, the or its.
   references [--exclude GLOB]... [--variable NAME=GLOB]...
                        No file of the index names a path that the commit renames or deletes.
                        CHANGELOG.md may keep the old names; --exclude GLOB leaves out more files.
@@ -226,6 +275,10 @@ Exit codes:
   50  CC_ERR_GIT: git failed, such as outside a repository
   60  CC_ERR_LINE_LENGTH: a line of the message is longer than {LINE_LENGTH_LIMIT} characters
   70  CC_ERR_FILE_FORMAT: a file that the commit adds or changes breaks the file format
+  80  CC_ERR_MOOD: the subject starts with no verb in the imperative mood
+  90  CC_ERR_BLANK_LINE: no blank line parts the subject from the body
+  100 CC_ERR_DASHES: a line of the message holds a dash or a curly quote
+  110 CC_ERR_LINE_ENDS: a line of the message ends with an article or a possessive
   141 the reader of stdout or of stderr stopped early, as head does
 """
 
@@ -692,23 +745,135 @@ def long_lines(lines: Sequence[tuple[int, str]]) -> list[str]:
     ]
 
 
-def check_line_length(message: Path) -> list[str]:
-    """Find the lines of a message that are longer than LINE_LENGTH_LIMIT characters.
+# endregion Line length
+
+# region Message rules
+
+
+def subject_index(lines: Sequence[tuple[int, str]]) -> int | None:
+    """Return the place of the subject among the lines of a message.
 
     Parameters
     ----------
-    message
-        The file of the commit message, as the commit-msg hook gets it.
+    lines
+        The number of each line in the file of the message, and the line.
+
+    Returns
+    -------
+    int | None
+        The place of the first line that holds text, since git drops the blank lines before it,
+        or None for a message without text.
+    """
+    return next((place for place, (_, line) in enumerate(lines) if line.strip()), None)
+
+
+def mood_findings(lines: Sequence[tuple[int, str]]) -> list[str]:
+    """Find a subject that starts with no verb in the imperative mood.
+
+    Parameters
+    ----------
+    lines
+        The number of each line in the file of the message, and the line.
 
     Returns
     -------
     list[str]
-        One finding per line, with its number in the file.
+        At most one finding, with the word and the subject.
     """
-    return long_lines(message_lines(read_message(message), comments_of_commit()))
+    place = subject_index(lines)
+
+    if place is None:
+        return []
+
+    number, line = lines[place]
+    match = MOOD_PATTERN.match(line)
+
+    if match is None:
+        return []
+
+    return [f"line {number} starts with {match.group()}, no verb in the imperative mood: {line}"]
 
 
-# endregion Line length
+def blank_line_findings(lines: Sequence[tuple[int, str]]) -> list[str]:
+    """Find a line of text right after the subject, which git would join to the subject.
+
+    Parameters
+    ----------
+    lines
+        The number of each line in the file of the message, and the line.
+
+    Returns
+    -------
+    list[str]
+        At most one finding, with the line after the subject.
+    """
+    place = subject_index(lines)
+
+    if place is None or place + 1 >= len(lines):
+        return []
+
+    number, line = lines[place + 1]
+
+    if not line.strip():
+        return []
+
+    return [f"line {number} follows the subject with no blank line between them: {line}"]
+
+
+def dash_findings(lines: Sequence[tuple[int, str]]) -> list[str]:
+    """Find the lines that hold a dash, a curly quote or a guillemet.
+
+    Parameters
+    ----------
+    lines
+        The number of each line in the file of the message, and the line.
+
+    Returns
+    -------
+    list[str]
+        One finding per line, with the name of the first such character.
+    """
+    return [
+        f"line {number} holds the {unicodedata.name(match.group()).lower()}: {line}"
+        for number, line in lines
+        if (match := DASH_PATTERN.search(line))
+    ]
+
+
+def line_end_findings(lines: Sequence[tuple[int, str]]) -> list[str]:
+    """Find the lines that end with an article or a possessive.
+
+    Parameters
+    ----------
+    lines
+        The number of each line in the file of the message, and the line.
+
+    Returns
+    -------
+    list[str]
+        One finding per line, with the word at its end.
+    """
+    return [
+        f"line {number} ends with {match.group(1)}: {line}"
+        for number, line in lines
+        if (match := LINE_END_WORD_PATTERN.search(line))
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class MessageRule:
+    """A rule over the lines of a message as git keeps them: its check, its code and its advice.
+
+    A command of a rule is the pattern Strategy: one runner takes the check as a value.
+    """
+
+    name: str
+    find: Callable[[Sequence[tuple[int, str]]], list[str]]
+    status: int
+    advice: tuple[str, ...]
+
+
+# endregion Message rules
 
 # region References
 
@@ -2015,18 +2180,80 @@ def command_trailers(arguments: Sequence[str]) -> int:
     return CC_ERR_TRAILERS
 
 
-def command_line_length(arguments: Sequence[str]) -> int:
-    """Check the length of every line of the message in a file.
+def message_rules() -> tuple[MessageRule, ...]:
+    """Return the rules over the lines of a message, each a command of its name.
+
+    Returns
+    -------
+    tuple[MessageRule, ...]
+        line-length, imperative-mood, blank-line, dashes and line-ends.
+    """
+    return (
+        MessageRule(
+            "line-length",
+            long_lines,
+            CC_ERR_LINE_LENGTH,
+            (
+                (
+                    f"break each line at a pause, so that none is longer than {LINE_LENGTH_LIMIT}"
+                    " characters;"
+                ),
+                "only a line that holds a URL may run past",
+            ),
+        ),
+        MessageRule(
+            "imperative-mood",
+            mood_findings,
+            CC_ERR_MOOD,
+            (
+                "start the subject with a verb in the imperative mood, as Add, Fix or Rename,",
+                "never as Added, Adds or Adding",
+            ),
+        ),
+        MessageRule(
+            "blank-line",
+            blank_line_findings,
+            CC_ERR_BLANK_LINE,
+            (
+                "part the subject from the body with a blank line:",
+                "git takes each line up to the first blank one as the subject",
+            ),
+        ),
+        MessageRule(
+            "dashes",
+            dash_findings,
+            CC_ERR_DASHES,
+            (
+                "write a comma, a colon or a new sentence in place of a dash,",
+                "and a straight quote of the keyboard in place of a curly quote or a guillemet",
+            ),
+        ),
+        MessageRule(
+            "line-ends",
+            line_end_findings,
+            CC_ERR_LINE_ENDS,
+            (
+                "break each such line before its article or possessive,",
+                "so that the word stands on the line of its noun",
+            ),
+        ),
+    )
+
+
+def command_message_rule(rule: MessageRule, arguments: Sequence[str]) -> int:
+    """Check the lines of the message in a file against one rule.
 
     Parameters
     ----------
+    rule
+        The rule.
     arguments
         The file of the message, alone.
 
     Returns
     -------
     int
-        0, or CC_ERR_LINE_LENGTH when a finding comes up.
+        0, or the code of the rule when a finding comes up.
 
     Raises
     ------
@@ -2034,22 +2261,20 @@ def command_line_length(arguments: Sequence[str]) -> int:
         When the command line names no file, or more than one, or a file that cannot be read.
     """
     if len(arguments) != 1:
-        message = "line-length takes one file: the message of the commit"
+        message = f"{rule.name} takes one file: the message of the commit"
 
         raise UsageError(message)
 
-    findings = check_line_length(Path(arguments[0]))
+    lines = message_lines(read_message(Path(arguments[0])), comments_of_commit())
+    findings = rule.find(lines)
 
     if not findings:
         return 0
 
     write_lines(sys.stdout, findings)
-    report(
-        f"break each line at a pause, so that none is longer than {LINE_LENGTH_LIMIT} characters;",
-        "only a line that holds a URL may run past",
-    )
+    report(*rule.advice)
 
-    return CC_ERR_LINE_LENGTH
+    return rule.status
 
 
 def split_option(
@@ -2458,12 +2683,14 @@ def run_command(arguments: Sequence[str]) -> int:
     """
     commands: dict[str, Callable[[Sequence[str]], int]] = {
         "trailers": command_trailers,
-        "line-length": command_line_length,
         "references": command_references,
         "temporary": command_temporary,
         "untracked": command_untracked,
         "file-format": command_file_format,
     }
+    commands.update(
+        (rule.name, functools.partial(command_message_rule, rule)) for rule in message_rules()
+    )
     first = arguments[0] if arguments else ""
 
     if first in {"-h", "--help"}:

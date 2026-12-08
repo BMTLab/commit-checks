@@ -10,7 +10,7 @@ in the repositories that take its hooks.
 ## Map
 
 - `commit-checks.py`: the one script, in regions: Constants, Errors, git,
-  Message, Trailers, Line length, References, Index, File format and Commands.
+  Message, Trailers, Line length, Message rules, References, Index, File format and Commands.
 - `.pre-commit-hooks.yaml`: the hooks that a repository takes by their ids.
 - `tests/integration/commit-checks.bats`: the tests of the script,
   in throwaway repositories that `tests/helpers/test-helper.bash` makes.

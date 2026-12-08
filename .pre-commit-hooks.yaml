@@ -19,6 +19,36 @@
   language: script
   stages: [commit-msg]
 
+# The rules of the lines of the message, which repositories kept as pygrep hooks of their own;
+# each reads the lines that git keeps, so the diff of git commit --verbose stays out.
+- id: subject-in-imperative-mood
+  name: the subject starts in the imperative mood
+  description: The subject starts with a verb in the imperative mood, as Add, never Added, Adds or Adding.
+  entry: commit-checks.py imperative-mood
+  language: script
+  stages: [commit-msg]
+
+- id: blank-line-after-subject
+  name: a blank line after the subject
+  description: A blank line parts the subject from the body, since git takes each line up to the first blank one as the subject.
+  entry: commit-checks.py blank-line
+  language: script
+  stages: [commit-msg]
+
+- id: message-without-dashes-or-curly-quotes
+  name: no dash or curly quote in the message
+  description: No line of the message holds an en or em dash, a curly or low quote, or a guillemet.
+  entry: commit-checks.py dashes
+  language: script
+  stages: [commit-msg]
+
+- id: line-ends-without-articles-or-possessives
+  name: a line of the message breaks at a pause, never after an article or a possessive
+  description: No line of the message ends with an article or a possessive, whose noun would stand on the next line.
+  entry: commit-checks.py line-ends
+  language: script
+  stages: [commit-msg]
+
 - id: references
   name: no file names a path that the commit moves or deletes
   description: No file of the index names a path that the commit renames or deletes.
