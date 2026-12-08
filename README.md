@@ -125,7 +125,7 @@ commit-checks file-format --fix notes.txt
   GitHub reads one such line for each person.
   The subject, the rest of the body, the comments and the diff below the scissors
   keep every byte, and so does a trailer that git does not parse.
-  Two lines that it writes still fail a later hook, since no break can mend them:
+  Two cases still fail a later hook, since no break can mend them:
   a token too long for any line that holds no URL, as a long path,
   and an article as the last word of a trailer.
   It ends with 0, also when it changes the file.

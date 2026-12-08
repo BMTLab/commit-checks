@@ -1142,6 +1142,7 @@ def best_breaks(parts: Sequence[tuple[str, str]]) -> list[int]:
                 tail += len(parts[start + 1][0]) + len(parts[start + 1][1])
                 has_break_inside = has_break_inside or kinds[start + 1] is not None
             width = (0 if start == 0 else len(CONTINUATION_INDENT)) + len(parts[start][1]) + tail
+
             if width > LINE_LENGTH_LIMIT and has_break_inside:
                 break
             if start > 0 and kinds[start] is None:
@@ -1194,6 +1195,7 @@ def wrap_trailer(lines: Sequence[str]) -> list[str]:
     parts = split_tokens(value)
     starts = [0, *best_breaks(parts)]
     ends = [*starts[1:], len(parts)]
+
     # A span stays whole wherever a layout keeps its line within the limit;
     # where it cannot, as after the key or an article, where no break may stand,
     # the span breaks at its own spaces, and the layout runs again.
@@ -1203,10 +1205,12 @@ def wrap_trailer(lines: Sequence[str]) -> list[str]:
         if line_width(parts, start, end) > LINE_LENGTH_LIMIT
         for place in range(start, end)
     }
+
     if any(" " in parts[place][1] for place in places):
         parts = split_long_spans(parts, places)
         starts = [0, *best_breaks(parts)]
         ends = [*starts[1:], len(parts)]
+
     new_lines: list[str] = []
 
     # A break takes the place of the single space before the first token of its line.
