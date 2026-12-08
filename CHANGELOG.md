@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning][semver].
 
 ### Fixed
 
+- With `diff.relative = true` in the config of git, the hooks `references`
+  and `temporary-files` saw only the changes of the current folder,
+  so a run from a folder of the repository passed a commit that they would refuse.
+  Now they read the whole index from any folder.
 - The hook `references` read `~/.claude/settings.json`,
   and the same path after `$HOME/`, `${HOME}/` or `$(HOME)/`,
   as a mention of `.claude/settings.json` at the root of the repository,

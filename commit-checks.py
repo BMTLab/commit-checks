@@ -4,7 +4,7 @@
 Usage: commit-checks COMMAND [ARGUMENT...]
 Effects: the checks read the index and the message of a commit, and change neither;
   file-format --fix changes the files that it names, in place, and nothing else.
-Dependencies: git, and Python 3.10 or newer as python3.
+Dependencies: git 2.28 or newer, for --no-relative, and Python 3.10 or newer as python3.
 Exit codes:
   0 success,
   10 CC_ERR_USAGE,
@@ -755,7 +755,8 @@ def staged_moves() -> list[Move]:
     list[Move]
         Each rename and each deletion of the index against HEAD.
     """
-    fields = git_fields(["diff", "--cached", "--name-status", "-M", "-z"])
+    # diff.relative = true would leave out each change outside the current folder.
+    fields = git_fields(["diff", "--cached", "--no-relative", "--name-status", "-M", "-z"])
     moves: list[Move] = []
     position = 0
 
@@ -1307,7 +1308,10 @@ def check_temporary() -> list[str]:
     list[str]
         The paths of the temporary files that the commit adds or renames into place.
     """
-    added = git_fields(["diff", "--cached", "--name-only", "--diff-filter=AR", "-z"])
+    # diff.relative = true would leave out each change outside the current folder.
+    added = git_fields(
+        ["diff", "--cached", "--no-relative", "--name-only", "--diff-filter=AR", "-z"]
+    )
 
     return [path for path in added if is_temporary(path)]
 
@@ -1362,7 +1366,11 @@ def staged_files(excludes: Sequence[str]) -> list[StagedFile]:
 
     # -M finds renames and no copies, even where diff.renames asks for copies,
     # so a copy comes as a new file, which the check reads.
-    arguments = ["diff", "--cached", "--raw", "-z", "--no-abbrev", "-M", "--diff-filter=AMRT"]
+    # diff.relative = true would leave out each change outside the current folder.
+    arguments = [
+        *("diff", "--cached", "--no-relative", "--raw", "-z", "--no-abbrev", "-M"),
+        "--diff-filter=AMRT",
+    ]
     pathspecs = [":(top)", *(f":(top,exclude,glob){glob}" for glob in excludes)]
     fields = git_fields([*arguments, "--", *pathspecs])
     files: list[StagedFile] = []

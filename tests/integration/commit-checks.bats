@@ -1555,6 +1555,42 @@ bats_test_function --description 'file-format --fix with a folder ends with CC_E
 bats_test_function --description 'file-format --fix with an empty name ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'file-format --fix takes no empty name' file-format --fix '' notes.txt
 
+#######################################
+# Check that a check of the index sees the whole commit from a folder of the repository,
+# though diff.relative asks git diff for that folder alone.
+#
+# Arguments:
+#   1: The command.
+#   2: The name of its exit code for a finding.
+#######################################
+function a_check_of_the_index_sees_the_whole_commit_under_diff_relative() {
+  # Arrange: a deleted file that README.md names, and a temporary file with a CR.
+  local -r code_name="$2"
+
+  commit_files 'README.md' 'See old.md.' 'old.md' 'Old.'
+  git rm -q -- old.md
+  printf 'left behind\r\n' >notes.orig
+  git add -f -- notes.orig
+  git config diff.relative true
+  mkdir -- folder
+  cd -- folder || return
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" "$1"
+
+  # Assert
+  ((status == ${!code_name}))
+}
+
+# Regression: from a folder under diff.relative, references, temporary and file-format
+# saw the changes of that folder alone, and passed.
+for command_and_code in 'file-format CC_ERR_FILE_FORMAT' 'references CC_ERR_REFERENCES' \
+  'temporary CC_ERR_TEMPORARY'; do
+  read -r check_command check_code <<<"${command_and_code}"
+  bats_test_function --description "${check_command} sees the whole commit from a folder under diff.relative" \
+    -- a_check_of_the_index_sees_the_whole_commit_under_diff_relative "${check_command}" "${check_code}"
+done
+
 @test "outside a repository, a check ends with CC_ERR_GIT" {
   # Arrange
   cd -- "${BATS_TEST_TMPDIR}" || return

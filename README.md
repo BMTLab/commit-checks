@@ -44,7 +44,7 @@ and the files that it adds or leaves out.
 
 ## Install
 
-commit-checks needs git and Python 3.10 or newer as `python3`.
+commit-checks needs git 2.28 or newer and Python 3.10 or newer as `python3`.
 `make install` links the script into `~/.local/bin` as `commit-checks`,
 for a run by hand, as `commit-checks file-format --fix`; the hooks need no install.
 
