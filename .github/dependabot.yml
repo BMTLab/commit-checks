@@ -8,6 +8,9 @@
 # since the pins of this public repository reach everyone who clones it.
 # Dependabot has waited 3 days by default since July 2026,
 # and each block still sets default-days to 3, so the wait stands in the file.
+# Each pull request carries the label dependencies and that of its ecosystem,
+# uv, pre-commit or github-actions, which exist on GitHub:
+# Dependabot drops a label that a repository lacks, and makes none that a block names.
 # The commit messages keep the default "Bump ..." subject,
 # which meets the rules of committed.toml.
 
@@ -24,6 +27,9 @@ updates:
       uv:
         patterns:
           - '*'
+    labels:
+      - dependencies
+      - uv
 
   - package-ecosystem: pre-commit
     directory: /
@@ -35,6 +41,9 @@ updates:
       pre-commit:
         patterns:
           - '*'
+    labels:
+      - dependencies
+      - pre-commit
 
   - package-ecosystem: github-actions
     directory: /
@@ -46,3 +55,6 @@ updates:
       github-actions:
         patterns:
           - '*'
+    labels:
+      - dependencies
+      - github-actions
