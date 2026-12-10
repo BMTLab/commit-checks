@@ -4,6 +4,8 @@
 # which make lint-workflows runs on the files of .github.
 
 rules:
-  # A new release comes in at once: a cooldown would hold a fix back for days.
+  # Dependabot waits 3 days for a release, as .github/dependabot.yml says,
+  # where the audit asks at least 7 days by default.
   dependabot-cooldown:
-    disable: true
+    config:
+      days: 3
