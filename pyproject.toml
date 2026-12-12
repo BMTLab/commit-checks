@@ -16,7 +16,7 @@
 [dependency-groups]
 dev = [
   "actionlint-py>=1.7.12.25",
-  "hypothesis>=6.170.34",
+  "hypothesis>=6.170.35",
   "mypy>=2.4.1",
   "pre-commit>=4.7.0",
   "pytest>=9.2.0",
