@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Changed
+
+- `wrap-message` breaks a trailer at its strongest pauses, and no longer evens the widths
+  of the lines: a line always ends at the end of a sentence, and a longer sentence breaks
+  after a semicolon or a colon first, then after a comma, then before a conjunction
+  or a relative pronoun, and then before a preposition.
+  Before, each pause counted the same and the most even lines won,
+  so a line could break before "of" and pass over a comma a few words earlier.
+  An ellipsis and an abbreviation, such as "e.g.", are no pause any more.
+
 ## [1.5.0] - 2026-12-09
 
 ### Added

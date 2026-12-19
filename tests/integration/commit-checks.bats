@@ -579,7 +579,7 @@ readonly LONG_TRAILER='Why: the parser of the configuration lost the last line o
   # Assert
   ((status == 0))
   [[ "${stderr}" == 'commit-checks: broke the lines of Why again, at pauses' ]]
-  file_holds "${message}" 'Fix the parser\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.\nVerified: make check.\n'
+  file_holds "${message}" 'Fix the parser\n\nWhy: the parser of the configuration lost the last line of a file\n  when the file ended without a newline,\n  so a key at the end went missing.\nVerified: make check.\n'
   GIT_EDITOR=: "${COMMIT_CHECKS}" line-length "${message}"
   GIT_EDITOR=: "${COMMIT_CHECKS}" line-ends "${message}"
 }
@@ -612,7 +612,7 @@ readonly LONG_TRAILER='Why: the parser of the configuration lost the last line o
 
   # Assert
   ((status == 0))
-  file_holds "${message}" 'Fix caf\xe9\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.\n'
+  file_holds "${message}" 'Fix caf\xe9\n\nWhy: the parser of the configuration lost the last line of a file\n  when the file ended without a newline,\n  so a key at the end went missing.\n'
 }
 
 @test "a commit-msg hook of git with wrap-message first commits the trailers broken again" {
@@ -635,7 +635,7 @@ readonly LONG_TRAILER='Why: the parser of the configuration lost the last line o
   # Assert
   ((status == 0))
   committed="$(git log -1 --format=%B)"
-  [[ "${committed}" == $'Add the readme\n\nWhy: the parser of the configuration lost the last line\n  of a file when the file ended without a newline, so a key\n  at the end went missing.' ]]
+  [[ "${committed}" == $'Add the readme\n\nWhy: the parser of the configuration lost the last line of a file\n  when the file ended without a newline,\n  so a key at the end went missing.' ]]
 }
 
 @test "wrap-message ends with CC_ERR_USAGE at a message file that it cannot write" {

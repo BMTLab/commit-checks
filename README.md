@@ -12,9 +12,10 @@ and the files that it adds or leaves out.
 
 - The commit-msg hook `wrap-message` breaks the lines of a trailer again, in place,
   where one runs past 72 characters or ends with an article or a possessive,
-  so a session may write each trailer on one line:
-  at a pause first, after a comma or before a preposition, never after an article,
-  and never inside a code span or a quoted text that fits in a line,
+  so a session may write each trailer on one line.
+  A line ends at the end of each sentence, and a longer sentence breaks at its strongest pauses,
+  after a comma rather than before a preposition.
+  No line breaks after an article, or inside a code span or a quoted text that fits in a line,
   so that `git log --grep` still finds a command or a message that a trailer names.
 - The commit-msg hook `add-session-trailer` adds `Session:` and the UUID of the session
   of Claude Code that makes the commit, from `CLAUDE_CODE_SESSION_ID`,
@@ -123,9 +124,13 @@ commit-checks file-format --fix notes.txt
   each break, with the spaces and tabs at the start of its continued line, as one space.
   Then it breaks the trailer again: each line at most 72 characters,
   and a continued line indented by two spaces.
-  A line breaks at a single space only, and at a pause first:
-  after a comma, a semicolon, a colon or the end of a sentence,
-  or before a conjunction, a relative pronoun or a preposition.
+  A line breaks at a single space only, and always at the end of a sentence.
+  Where a sentence needs more lines, it breaks at the strongest pauses that keep the limit:
+  after a semicolon or a colon, then after a comma,
+  then before a conjunction or a relative pronoun, then before a preposition,
+  and at another space only where no pause fits.
+  Of two equal pauses, the later one ends the line.
+  The widths of the lines do not count, so a line may end long before the limit.
   It never breaks after an article, a possessive or the key.
   A code span or a quoted text stays on one line where it fits;
   a token too long for any line, as a URL, stands alone on its line.

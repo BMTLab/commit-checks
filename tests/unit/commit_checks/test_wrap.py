@@ -1,7 +1,9 @@
 """Test how wrap-message breaks the lines of a trailer again, and keeps every other byte."""
 
+import itertools
 import time
 from types import ModuleType
+from unittest import mock
 
 import pytest
 from hypothesis import given
@@ -182,9 +184,9 @@ def test_wrap_trailer_should_keep_each_line_within_the_limit_when_its_words_are_
                 )
             ],
             [
-                "Why: the parser of the configuration lost the last line",
-                "  of a file when the file ended without a newline, so a key",
-                "  at the end went missing.",
+                "Why: the parser of the configuration lost the last line of a file",
+                "  when the file ended without a newline,",
+                "  so a key at the end went missing.",
             ],
         ),
         (
@@ -218,7 +220,7 @@ def test_wrap_trailer_should_keep_each_line_within_the_limit_when_its_words_are_
 def test_wrap_trailer_should_lay_out_the_lines_as_git_unfolds_them_when_a_line_breaks_a_rule(
     commit_checks: ModuleType, lines: list[str], expected: list[str]
 ) -> None:
-    """Check a break before a preposition, a URL alone, a join, and an indent of tabs or spaces."""
+    """Check a break at two pauses, a URL alone, a join, and an indent of tabs or spaces."""
     # Arrange: the lines of the case.
 
     # Act
@@ -226,6 +228,160 @@ def test_wrap_trailer_should_lay_out_the_lines_as_git_unfolds_them_when_a_line_b
 
     # Assert
     assert new_lines == expected
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [
+        pytest.param(
+            [
+                "Why: the old hook read the message alone,",
+                "  so a fault in the index of the second worktree passed without a word.",
+            ],
+            id="a-comma-before-a-preposition",
+        ),
+        pytest.param(
+            [
+                "Why: the new check reads the index,",
+                "  and it names each file that the commit leaves out of the tree.",
+            ],
+            id="a-comma-before-a-relative-pronoun",
+        ),
+        pytest.param(
+            [
+                "Verified: make check on this tree, 3995 tests;",
+                "  the old and the new program gave the same codes.",
+            ],
+            id="a-semicolon-before-a-comma",
+        ),
+        pytest.param(
+            [
+                "Why: the hook loses a line",
+                "  when the parser of the message stops at the end of the first block.",
+            ],
+            id="a-conjunction-before-a-preposition",
+        ),
+        pytest.param(
+            [
+                "Why: the old script of the hook reads its settings from the folder",
+                "  in which the run of the checks starts.",
+            ],
+            id="a-preposition-before-its-relative-pronoun",
+        ),
+        pytest.param(
+            [
+                "Why: the hook reads the message.",
+                "  It then fails the commit for a line",
+                "  that ends with an article of the text.",
+            ],
+            id="the-end-of-a-sentence-before-fewer-lines",
+        ),
+        pytest.param(
+            [
+                "See: D56 of docs/DECISIONS.md, F152 of docs/FINDINGS.md,",
+                "  M72 of docs/MEASUREMENTS.md",
+            ],
+            id="the-later-of-two-equal-pauses",
+        ),
+        pytest.param(
+            [
+                "Verified: make check passes.",
+                "  git reads each trailer.",
+                "  The old script fails the two new tests of the wrap.",
+            ],
+            id="the-end-of-each-sentence",
+        ),
+    ],
+)
+def test_wrap_trailer_should_break_at_the_stronger_pause_when_a_weaker_one_gives_evener_lines(
+    commit_checks: ModuleType, expected: list[str]
+) -> None:
+    """Check the order: a sentence, a clause, a comma, a conjunction, then a preposition."""
+    # Arrange
+    lines = [as_one_line(expected)]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert new_lines == expected
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["...", "e.g.", "(e.g.", "E.g.", "i.e.", "vs.", "PATH...", "`.`", "!", "println!", "%G?"],
+)
+def test_wrap_trailer_should_end_no_line_after_a_dot_when_it_ends_no_sentence(
+    commit_checks: ModuleType, token: str
+) -> None:
+    """Check that an ellipsis, an abbreviation, a lone sign and a name end no sentence."""
+    # Arrange
+    lines = [f"Why: the run {token} of the old script lost a line, and the hook passed it anyway."]
+
+    # Act
+    new_lines = commit_checks.wrap_trailer(lines)
+
+    # Assert
+    assert new_lines == [
+        f"Why: the run {token} of the old script lost a line,",
+        "  and the hook passed it anyway.",
+    ]
+
+
+@given(
+    key=st.sampled_from(KEYS),
+    value=st.lists(st.sampled_from(WORDS), min_size=1, max_size=9).map(" ".join),
+)
+def test_wrap_trailer_should_take_the_best_of_all_layouts_when_a_trailer_is_short(
+    commit_checks: ModuleType, key: str, value: str
+) -> None:
+    """Check the choice of best_breaks against a walk through every layout of a few tokens."""
+    # Arrange
+    limit = 30
+    parts = commit_checks.split_tokens(f"{key} {value}")
+    kinds = {place: commit_checks.break_kind(parts, place) for place in range(1, len(parts))}
+    free = [place for place, kind in kinds.items() if kind is not None]
+
+    def cost(breaks: tuple[int, ...]) -> tuple[int, ...]:
+        """Count the faults of a layout, the worst kind first.
+
+        Parameters
+        ----------
+        breaks
+            The place of the first token of each line after the first.
+
+        Returns
+        -------
+        tuple[int, ...]
+            The sentences that end inside a line, the characters past the limit,
+            and the breaks of each kind, from the worst to the best.
+        """
+        starts = [0, *breaks]
+        ends = [*breaks, len(parts)]
+        widths = [
+            commit_checks.line_width(parts, start, end)
+            for start, end in zip(starts, ends, strict=True)
+        ]
+        ended = [kinds[place] for place in breaks]
+
+        return (
+            list(kinds.values()).count("sentence") - ended.count("sentence"),
+            sum(max(0, width - limit) for width in widths),
+            *(
+                ended.count(kind)
+                for kind in ("plain", "preposition", "conjunction", "comma", "clause")
+            ),
+        )
+
+    # Act
+    with mock.patch.object(commit_checks, "LINE_LENGTH_LIMIT", limit):
+        breaks = tuple(commit_checks.best_breaks(parts))
+
+    # Assert
+    layouts = itertools.chain.from_iterable(
+        itertools.combinations(free, size) for size in range(len(free) + 1)
+    )
+    assert cost(breaks) == min(map(cost, layouts))
 
 
 # Regression: wrap-message broke a trailer again whose long line held a URL,
