@@ -3431,10 +3431,10 @@ def open_closed_streams() -> None:
     The env of uutils opens /dev/null itself before it starts python3, but that of GNU does not.
     """
     if sys.stdout is None:
-        # ruff: ignore[open-file-with-context-handler], the stream lives as long as the run
+        # ruff: ignore[open-file-without-context-manager], the stream lives as long as the run
         sys.stdout = Path(os.devnull).open("w", encoding="utf-8")
     if sys.stderr is None:
-        # ruff: ignore[open-file-with-context-handler], the stream lives as long as the run
+        # ruff: ignore[open-file-without-context-manager], the stream lives as long as the run
         sys.stderr = Path(os.devnull).open("w", encoding="utf-8")
 
 
