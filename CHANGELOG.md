@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-19
+
 ### Changed
 
 - `wrap-message` breaks a trailer at its strongest pauses, and no longer evens the widths
@@ -209,7 +211,8 @@ and this project adheres to [Semantic Versioning][semver].
 
 [keepachangelog]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/BMTLab/commit-checks/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/BMTLab/commit-checks/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/BMTLab/commit-checks/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/BMTLab/commit-checks/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/BMTLab/commit-checks/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/BMTLab/commit-checks/compare/v1.2.0...v1.3.0
