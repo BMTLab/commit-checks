@@ -178,8 +178,8 @@ commit-checks file-format --fix notes.txt
   A mention that ends a longer path of the index, as `modules/tool/home/tool.sh`
   after a move of `home/tool.sh` there, names that other file,
   also where that path starts after a slash of the mention,
-  as in `${ROOT}/modules/tool/home/tool.sh` or `dotfiles/modules/tool/home/tool.sh`.
-  A longer path that holds no path of the index, as `dotfiles/home/tool.sh`
+  as in `${ROOT}/modules/tool/home/tool.sh` or `project/modules/tool/home/tool.sh`.
+  A longer path that holds no path of the index, as `project/home/tool.sh`
   or `${ROOT}/home/tool.sh`, names the old one.
   `CHANGELOG.md` may name the old paths, and each `--exclude`
   leaves out more files, by a glob from the top of the repository.

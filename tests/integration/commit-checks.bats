@@ -791,14 +791,14 @@ bats_test_function --description 'add-session-trailer leaves the message as it i
 @test "a reference to a renamed file fails, and names the file and the line" {
   # Arrange
   commit_files 'rules/agents.md' 'The rules.' 'README.md' $'# Notes\n\nSee rules/agents.md.'
-  git mv -- rules/agents.md rules/environment.md
+  git mv -- rules/agents.md rules/machines.md
 
   # Act
   run --separate-stderr "${COMMIT_CHECKS}" references
 
   # Assert
   ((status == CC_ERR_REFERENCES))
-  [[ "${output}" == 'README.md:3: names rules/agents.md, which this commit renames to rules/environment.md' ]]
+  [[ "${output}" == 'README.md:3: names rules/agents.md, which this commit renames to rules/machines.md' ]]
 }
 
 @test "a reference to a deleted file fails" {
@@ -872,7 +872,7 @@ bats_test_function --description 'add-session-trailer leaves the message as it i
 
 @test "a longer path that the index does not hold still names the old one" {
   # Arrange: the old path, seen from the folder above the repository.
-  commit_files 'home/tool.sh' 'Tool.' 'README.md' 'Run dotfiles/home/tool.sh.'
+  commit_files 'home/tool.sh' 'Tool.' 'README.md' 'Run project/home/tool.sh.'
   mkdir -p -- modules/tool/home
   git mv -- home/tool.sh modules/tool/home/tool.sh
 
@@ -884,7 +884,7 @@ bats_test_function --description 'add-session-trailer leaves the message as it i
   [[ "${output}" == 'README.md:1: names home/tool.sh, which this commit renames to modules/tool/home/tool.sh' ]]
 }
 
-# Regression: a move into a module failed at "${DOTFILES_ROOT}/modules/NAME/scripts/x.py".
+# Regression: a move into a module failed at "${REPOSITORY_ROOT}/modules/NAME/scripts/x.py".
 # shellcheck disable=SC2016 # The test file names the variable as text, which never expands.
 @test "a new path after a variable of the root is no reference to the old one" {
   # Arrange: a move of scripts/x.py into a module, which a test names from the root.

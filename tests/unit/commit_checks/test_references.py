@@ -163,7 +163,7 @@ def test_ends_an_indexed_path_should_be_false_when_no_slash_stands_before_the_na
         ("$(MODULE_DIRECTORY)/scripts/x.py", True),
         ('f"{MODULE_DIRECTORY}/scripts/x.py"', True),
         ('"${MODULE_DIRECTORY}/../m/scripts/x.py"', True),
-        ('"${DOTFILES_ROOT}/scripts/x.py"', False),
+        ('"${REPOSITORY_ROOT}/scripts/x.py"', False),
         ('"$OTHER_MODULE_DIRECTORY/scripts/x.py"', False),
         ('"${MODULE_DIRECTORY}/old/scripts/x.py"', False),
     ],
