@@ -256,6 +256,52 @@ def test_ends_an_indexed_path_should_take_the_home_from_variable_home_when_it_na
     assert result is expected
 
 
+# Regression: references took 1a2b3c4:docs/old.md, which cites the commit that held the file,
+# for a reference to the deleted docs/old.md.
+@pytest.mark.parametrize("name", ["docs/old.md", "old.md"])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1a2b3c4:docs/old.md", False),
+        ("Raw: `1a2b3c4:docs/old.md`.", False),
+        ("git show 1a2b3c4:./docs/old.md", False),
+        ("1a2b3c4:packages/@types/docs/old.md", False),
+        (f"{'a1' * 20}:docs/old.md", False),
+        (f"{'a1' * 32}:docs/old.md", False),
+        ("1a2b3c:docs/old.md", True),
+        (f"{'a1' * 20}a:docs/old.md", True),
+        (f"{'a1' * 31}a:docs/old.md", True),
+        (f"{'a1' * 32}a:docs/old.md", True),
+        ("1a2b3cg:docs/old.md", True),
+        ("1A2B3C4:docs/old.md", True),
+        ("notes-1a2b3c4:docs/old.md", True),
+        ("feature/1a2b3c4:docs/old.md", True),
+        ("1a2b3c4/docs/old.md", True),
+        ("1a2b3c4: docs/old.md", True),
+        ("1a2b3c4:docs/new.md,docs/old.md", True),
+        ("1a2b3c4~1:docs/old.md", True),
+        ("1a2b3c4^:docs/old.md", True),
+        ("HEAD:docs/old.md", True),
+        ("HEAD~1:docs/old.md", True),
+        ("v1.6.0:docs/old.md", True),
+        (":docs/old.md", True),
+        ("docs/old.md", True),
+        ("1a2b3c4:docs/old.md, once docs/old.md", True),
+    ],
+)
+def test_names_it_alone_should_be_false_when_each_mention_follows_a_commit_and_a_colon(
+    commit_checks: ModuleType, text: str, name: str, *, expected: bool
+) -> None:
+    """Check that a mention passes only where its path stands right after a hash and a colon."""
+    # Arrange: a line, and the old path or its file name, which references looks for in turn.
+
+    # Act
+    result = commit_checks.names_it_alone(text, name, set(), {}, is_dot_after=True)
+
+    # Assert
+    assert result is expected
+
+
 @pytest.mark.parametrize(
     ("folder_glob", "file_path", "expected"),
     [

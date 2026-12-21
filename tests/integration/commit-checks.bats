@@ -1148,6 +1148,21 @@ bats_test_function --description 'a path after the variable HOME of make names a
   [[ "${output}" == 'modules/m/tests/x.bats:1: names .toolrc, which this commit renames to modules/m/home/.toolconf' ]]
 }
 
+# Regression: references took 1a2b3c4:docs/old.md, which cites the commit that held the file,
+# for a reference to the deleted docs/old.md.
+@test "a deleted path after the hash of a commit and a colon is no reference" {
+  # Arrange: no other file has the name, so the hook looks for the path and for the name alone.
+  commit_files 'docs/old.md' 'Old text.' 'README.md' 'Raw: 1a2b3c4:docs/old.md.'
+  git rm -q -- docs/old.md
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
 @test "CHANGELOG.md may name the old path" {
   # Arrange
   commit_files 'old.md' 'Old.' 'CHANGELOG.md' 'Renamed old.md to new.md.'

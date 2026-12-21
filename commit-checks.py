@@ -288,6 +288,16 @@ NAME_AFTER_WITHOUT_DOT: Final = "([^[:alnum:]_.-]|$)"
 # the name ends a longer path, which is no reference when the index holds it,
 # as modules/m/home/tool.sh after a move of home/tool.sh.
 PATH_CHARACTER: Final = re.compile(r"[A-Za-z0-9_./~+-]")
+# What stands before a name in a path that a text cites from a commit,
+# as 1a2b3c4:docs/ before old.md: the hash as a whole word, a colon, and the folders of the path,
+# which end at a space, a quote or a mark that parts two paths.
+# The hash has from the 7 digits that git shortens it to, up to the 40 of SHA-1,
+# or the 64 of SHA-256.
+# Only a hash names one commit for good: HEAD and a branch move on to commits without the path,
+# and a tag looks like any other word before a colon, as in host:docs/old.md.
+CITATION_LEAD_PATTERN: Final = re.compile(
+    rf"(?<!{PATH_CHARACTER.pattern})(?:[0-9a-f]{{7,40}}|[0-9a-f]{{64}}):[^\s:`\"'()<>|,;]*\Z"
+)
 # The same bounds as NAME_BEFORE and NAME_AFTER, for a check of a line in Python.
 PYTHON_NAME_BEFORE: Final = r"(?<![A-Za-z0-9_.-])"
 PYTHON_NAME_AFTER: Final = r"(?![A-Za-z0-9_-])"
@@ -378,6 +388,8 @@ Commands:
   references [--exclude GLOB]... [--variable NAME=GLOB]... [--general-name NAME]...
                        No file of the index names a path that the commit renames or deletes.
                        CHANGELOG.md may keep the old names; --exclude GLOB leaves out more files.
+                       A path right after the hash of a commit and a colon,
+                       as 1a2b3c4:docs/old.md, names the file of that commit, so it may stay.
                        A path after ${{NAME}}/ counts from the folder that --variable gives NAME:
                        each part of GLOB up to its last * takes the folder at its place
                        above the file, so modules/* stands for modules/m in modules/m/tests.
@@ -1989,6 +2001,39 @@ def variable_before_slash(text: str, slash: int) -> str | None:
     return next(group for group in variable.groups() if group)
 
 
+def follows_a_commit(text: str, start: int) -> bool:
+    """Tell whether a name in a line belongs to a path that the text cites from a commit.
+
+    ``1a2b3c4:docs/old.md`` names the file as that commit holds it,
+    so the citation stays true after a later commit renames or deletes the file.
+
+    Parameters
+    ----------
+    text
+        The line.
+    start
+        Where the name starts in the line.
+
+    Returns
+    -------
+    bool
+        True where the path that holds the name comes right after the hash of a commit
+        and a colon.
+
+    Raises
+    ------
+    ValueError
+        When start is no place of text.
+    """
+    if not 0 <= start <= len(text):
+        message = f"start must be a place of text, not {start} of {len(text)}"
+
+        raise ValueError(message)
+
+    # The search ends at start, so the end of the pattern stands right before the name.
+    return CITATION_LEAD_PATTERN.search(text, 0, start) is not None
+
+
 def ends_an_indexed_path(
     text: str,
     start: int,
@@ -2068,7 +2113,7 @@ def names_it_alone(
     *,
     is_dot_after: bool,
 ) -> bool:
-    """Tell whether a line names a path or a name, and not only as the end of an indexed path.
+    """Tell whether a line names a path or a name as a file that the commit renames or deletes.
 
     Parameters
     ----------
@@ -2086,7 +2131,8 @@ def names_it_alone(
     Returns
     -------
     bool
-        True when one place of the name in the line is no end of a path of the index.
+        True when one place of the name in the line is neither the end of a path of the index
+        nor a part of a path after the hash of a commit and a colon.
 
     Raises
     ------
@@ -2102,7 +2148,8 @@ def names_it_alone(
     pattern = re.compile(f"{PYTHON_NAME_BEFORE}{re.escape(name)}{after}")
 
     return any(
-        not ends_an_indexed_path(text, match.start(), name, indexed_paths, variable_folders)
+        not follows_a_commit(text, match.start())
+        and not ends_an_indexed_path(text, match.start(), name, indexed_paths, variable_folders)
         for match in pattern.finditer(text)
     )
 
@@ -3307,6 +3354,7 @@ def command_references(arguments: Sequence[str]) -> int:
     write_lines(sys.stdout, findings)
     report(
         "point each reference at the new path, or take it out;",
+        "to keep an old path, cite a commit that held it, as 1a2b3c4:docs/old.md;",
         "a file that names the old path on purpose goes into --exclude,",
         "a variable of a folder before a path, as ${MODULE_DIRECTORY}/x.py, into --variable,",
         "and a general file name, which a text uses for any such file,"

@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning][semver].
   the last file of such a name failed at each line that named the name alone,
   as a doc that says what Claude Code reads.
 
+### Fixed
+
+- `references` no longer takes a path right after the hash of a commit and a colon,
+  as `1a2b3c4:docs/old.md`, for a reference to the old path:
+  such a path names the file as that commit holds it,
+  so a doc may cite a file that a later commit renames or deletes.
+
 ## [1.6.0] - 2026-12-19
 
 ### Changed

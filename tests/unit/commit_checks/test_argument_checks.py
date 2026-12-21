@@ -19,6 +19,8 @@ WRONG_CALLS: list[tuple[str, tuple[Any, ...], Mapping[str, Any], str]] = [
     ("paths_of_variables", ("a/b", 0, 1, 4, {}), {}, "end"),
     ("variable_before_slash", ("a/b", 3), {}, "slash"),
     ("variable_before_slash", ("a/b", -1), {}, "slash"),
+    ("follows_a_commit", ("a/b", 4), {}, "start"),
+    ("follows_a_commit", ("a/b", -1), {}, "start"),
     ("ends_an_indexed_path", ("a/x.py", 0, "", set(), {}), {}, "name"),
     ("ends_an_indexed_path", ("a/x.py", 0, "x.py", set(), {}), {}, "name"),
     ("names_it_alone", ("a/x.py", "", set(), {}), {"is_dot_after": True}, "name"),

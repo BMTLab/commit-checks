@@ -42,7 +42,8 @@ and the files that it adds or leaves out.
 - The hook `references` finds each line of the index
   that still names a path that the commit renames or deletes,
   so a move leaves no stale reference behind;
-  a changelog may keep the old names.
+  a changelog may keep the old names,
+  and any file may cite an old path from a commit that held it, as `1a2b3c4:docs/old.md`.
 - The hook `temporary-files` stops a commit that adds a file
   that an editor, a merge or patch leaves behind,
   such as `notes.orig` or `.main.py.swp`.
@@ -184,6 +185,13 @@ commit-checks file-format --fix notes.txt
   or `${ROOT}/home/tool.sh`, names the old one.
   `CHANGELOG.md` may name the old paths, and each `--exclude`
   leaves out more files, by a glob from the top of the repository.
+  A path right after the hash of a commit and a colon, as `1a2b3c4:docs/old.md`,
+  names the file as that commit holds it, so it is no reference to the old path.
+  The hash is a whole word of 7 to 40 hex digits in lower case, or of the 64 of SHA-256.
+  A path after `HEAD:`, `HEAD~1:` or a branch still counts,
+  since these move on to commits without the path.
+  A path after a tag counts too,
+  since a tag looks like any other word before a colon, as in `host:docs/old.md`.
   Each `--variable` names a variable that stands for a folder,
   where a mention starts with it, as `${NAME}/`, `$NAME/`, `$(NAME)/` or `{NAME}/`.
   Each part of GLOB up to its last wildcard takes the folder at its place above the file,
