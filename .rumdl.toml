@@ -100,7 +100,7 @@ levels = [1, 2]
 allow-parent-headings = true
 
 [MD088]
-# The em dash, the en dash and the curly quotes stay out of files, as CLAUDE.md says.
+# The em dash, the en dash and the curly quotes stay out of files.
 # MD088 leaves the guillemets alone, as real quotes of some languages,
 # and MD061 cannot match a sign, so review alone keeps them out.
 normalize-dashes = true
