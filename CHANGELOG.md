@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning][semver].
 
 ## [Unreleased]
 
+### Added
+
+- `references --general-name NAME`, which the hook `references` takes in its `args`:
+  a general file name, which a text uses for any file of that name, as `CLAUDE.local.md`,
+  counts only as the end of a longer path. Before, a commit that renamed or deleted
+  the last file of such a name failed at each line that named the name alone,
+  as a doc that says what Claude Code reads.
+
 ## [1.6.0] - 2026-12-19
 
 ### Changed

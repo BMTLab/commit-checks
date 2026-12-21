@@ -169,7 +169,8 @@ commit-checks file-format --fix notes.txt
   a low quote or a guillemet.
 - `line-ends FILE`: no line ends with a, the, an, its, his, their, our, your, my or whose,
   in any letter case but that of a capital A, which may be a name, as in "plan A".
-- `references [--exclude GLOB]... [--variable NAME=GLOB]...`: no file of the index names a path
+- `references [--exclude GLOB]... [--variable NAME=GLOB]... [--general-name NAME]...`:
+  no file of the index names a path
   that the commit renames or deletes, by its path,
   or by its file name when no other file of the index has that name.
   Where the index holds the old path with an extension, as `bin/tool.sh` for `bin/tool`,
@@ -199,6 +200,11 @@ commit-checks file-format --fix notes.txt
   `--variable` only lets a mention pass, and finds none:
   after a move of `modules/m/scripts/x.py` to `scripts/x.py`,
   the hook looks for the old path as text, so it misses `${MODULE_DIRECTORY}/scripts/x.py`.
+  Each `--general-name` names a general file name, which a text uses for any file of that name,
+  as `CLAUDE.local.md`, `SKILL.md` or `README.md`:
+  after the rename or the deletion of the last file of that name,
+  the hook still looks for a longer path that ends with it, as `docs/CLAUDE.local.md`,
+  but not for the name alone, so a file of that name at the top is no longer looked for.
 - `temporary`: the commit adds no file named like
   `*.orig`, `*.rej`, `*.bak`, `*.swp`, `*.swo`, `*~`, `.#*`, `#*#`, `*.tmp`,
   `.DS_Store` or `Thumbs.db`.

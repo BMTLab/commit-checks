@@ -842,6 +842,46 @@ bats_test_function --description 'add-session-trailer leaves the message as it i
   [[ "${output}" == 'README.md:1: names sub/README.md, which this commit deletes' ]]
 }
 
+@test "a general name of a deleted file counts only as its whole path" {
+  # Arrange: the last CLAUDE.local.md, which a doc names as the file that a tool reads.
+  commit_files 'app/CLAUDE.local.md' 'Notes.' \
+    'README.md' $'Claude Code reads CLAUDE.local.md beside CLAUDE.md.\nSee app/CLAUDE.local.md.'
+  git rm -q -- app/CLAUDE.local.md
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --general-name CLAUDE.local.md
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'README.md:2: names app/CLAUDE.local.md, which this commit deletes' ]]
+}
+
+@test "a general name of a deleted file at the top is no reference" {
+  # Arrange
+  commit_files 'CLAUDE.local.md' 'Notes.' 'README.md' 'Claude Code reads CLAUDE.local.md.'
+  git rm -q -- CLAUDE.local.md
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references --general-name CLAUDE.local.md
+
+  # Assert
+  ((status == 0))
+  [[ -z "${output}" ]]
+}
+
+@test "without --general-name, the file name of the last file of that name is a reference" {
+  # Arrange
+  commit_files 'app/CLAUDE.local.md' 'Notes.' 'README.md' 'Claude Code reads CLAUDE.local.md.'
+  git rm -q -- app/CLAUDE.local.md
+
+  # Act
+  run --separate-stderr "${COMMIT_CHECKS}" references
+
+  # Assert
+  ((status == CC_ERR_REFERENCES))
+  [[ "${output}" == 'README.md:1: names CLAUDE.local.md, which this commit deletes' ]]
+}
+
 @test "a longer name that holds the old one is no reference" {
   # Arrange
   commit_files 'old.md' 'Old.' 'README.md' 'See my-old.md and old.mdx.'
@@ -1942,6 +1982,12 @@ bats_test_function --description '--variable without a value ends with CC_ERR_US
   -- a_wrong_command_line_ends_with_usage '--variable needs NAME=GLOB' references --variable
 bats_test_function --description '--variable without a glob ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage '--variable needs NAME=GLOB' references --variable=MODULE_DIRECTORY
+bats_test_function --description '--general-name without a value ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--general-name needs a file name' references --general-name
+bats_test_function --description '--general-name with a folder ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage '--general-name needs a file name, without a slash' references --general-name=docs/CLAUDE.local.md
+bats_test_function --description '--general-name with two dots ends with CC_ERR_USAGE' \
+  -- a_wrong_command_line_ends_with_usage 'other than . or ..' references --general-name ..
 bats_test_function --description 'trailers with a message file that is missing ends with CC_ERR_USAGE' \
   -- a_wrong_command_line_ends_with_usage 'cannot read the message file missing-message' trailers missing-message
 bats_test_function --description 'line-length with a message file that is missing ends with CC_ERR_USAGE' \

@@ -312,6 +312,7 @@ WILDCARD_PATTERN: Final = re.compile(r"[*?\[]")
 REFERENCE_OPTIONS: Final = {
     "--exclude": "--exclude needs a glob, such as docs/history/*.md",
     "--variable": "--variable needs NAME=GLOB, such as MODULE_DIRECTORY=modules/*",
+    "--general-name": "--general-name needs a file name, such as CLAUDE.local.md",
 }
 
 # The options of file-format, with what to do when one has no value.
@@ -374,7 +375,7 @@ Commands:
   blank-line FILE      A blank line parts the subject from the body.
   dashes FILE          No line holds an en or em dash, a curly quote or a guillemet.
   line-ends FILE       No line ends with an article or a possessive, as a, the or its.
-  references [--exclude GLOB]... [--variable NAME=GLOB]...
+  references [--exclude GLOB]... [--variable NAME=GLOB]... [--general-name NAME]...
                        No file of the index names a path that the commit renames or deletes.
                        CHANGELOG.md may keep the old names; --exclude GLOB leaves out more files.
                        A path after ${{NAME}}/ counts from the folder that --variable gives NAME:
@@ -383,6 +384,9 @@ Commands:
                        A path after ~/ or ${{HOME}}/ names a file of the home,
                        not one of the repository,
                        unless --variable HOME=GLOB names the folder that mirrors the home.
+                       A general file name of --general-name, as CLAUDE.local.md,
+                       counts only as the end of a longer path, though no file of the index
+                       has it now: a text uses it for any file of that name.
   temporary            The commit adds no temporary file, such as a .orig, .rej, .bak or .swp.
   untracked            List the untracked files, which the commit leaves out; never fails.
   file-format [--exclude GLOB]...
@@ -1674,6 +1678,8 @@ class ReferenceOptions:
 
     excludes: tuple[str, ...]
     variables: tuple[FolderVariable, ...]
+    # The file names of --general-name, which count only as part of a whole path.
+    general_names: frozenset[str] = frozenset()
 
 
 def staged_moves() -> list[Move]:
@@ -1762,7 +1768,13 @@ def took_extension(move: Move, indexed_paths: set[str]) -> bool:
     )
 
 
-def names_of(move: Move, indexed_names: set[str], *, has_extension: bool) -> list[str]:
+def names_of(
+    move: Move,
+    indexed_names: set[str],
+    *,
+    has_extension: bool,
+    general_names: AbstractSet[str] = frozenset(),
+) -> list[str]:
     """Return what a reference to the old path of a move can say.
 
     Parameters
@@ -1773,17 +1785,25 @@ def names_of(move: Move, indexed_names: set[str], *, has_extension: bool) -> lis
         The file names that the index still holds after the commit.
     has_extension
         Whether the old path took an extension, so that its file name lives on.
+    general_names
+        The general file names, which a text uses for any file of that name,
+        as ``CLAUDE.local.md``, so that the name alone never means the old file.
 
     Returns
     -------
     list[str]
-        The old path, and its file name when no file of the index still has that name
-        and the path took no extension.
+        The old path, and its file name when no file of the index still has that name,
+        the path took no extension, and general_names leaves the name out.
+        A path at the top that general_names holds is that name alone, so it gives nothing.
     """
+    if move.old in general_names:
+        return []
+
     names = [move.old]
     name = PurePosixPath(move.old).name
+    is_own_name = name not in indexed_names and name not in general_names
 
-    if name != move.old and name not in indexed_names and not has_extension:
+    if name != move.old and is_own_name and not has_extension:
         names.append(name)
 
     return names
@@ -2187,7 +2207,13 @@ def check_references(options: ReferenceOptions) -> list[str]:
 
     for move in moves:
         has_extension = took_extension(move, indexed_paths)
-        for name in names_of(move, indexed_names, has_extension=has_extension):
+        names = names_of(
+            move,
+            indexed_names,
+            has_extension=has_extension,
+            general_names=options.general_names,
+        )
+        for name in names:
             findings_of_name = references_to(
                 name, move, options, indexed_paths, is_dot_after=not has_extension
             )
@@ -3198,6 +3224,35 @@ def parse_variable(argument: str) -> FolderVariable:
     return FolderVariable(name, folder_glob)
 
 
+def parse_general_name(argument: str) -> str:
+    """Parse the value of --general-name, a file name without a folder.
+
+    Parameters
+    ----------
+    argument
+        The value, such as ``CLAUDE.local.md``.
+
+    Returns
+    -------
+    str
+        The file name.
+
+    Raises
+    ------
+    UsageError
+        When the value holds a slash, or is a dot or two dots.
+    """
+    if "/" in argument or argument in {".", ".."}:
+        message = (
+            "--general-name needs a file name, without a slash and other than . or ..,"
+            f" such as CLAUDE.local.md, not {argument}"
+        )
+
+        raise UsageError(message)
+
+    return argument
+
+
 def parse_reference_options(arguments: Sequence[str]) -> ReferenceOptions:
     """Parse the options of the references command.
 
@@ -3209,10 +3264,12 @@ def parse_reference_options(arguments: Sequence[str]) -> ReferenceOptions:
     Returns
     -------
     ReferenceOptions
-        The globs of ``--exclude GLOB`` and the variables of ``--variable NAME=GLOB``.
+        The globs of ``--exclude GLOB``, the variables of ``--variable NAME=GLOB``
+        and the names of ``--general-name NAME``.
     """
     excludes: list[str] = []
     variables: list[FolderVariable] = []
+    general_names: set[str] = set()
     position = 0
 
     while position < len(arguments):
@@ -3221,10 +3278,12 @@ def parse_reference_options(arguments: Sequence[str]) -> ReferenceOptions:
         )
         if option == "--exclude":
             excludes.append(value)
+        elif option == "--general-name":
+            general_names.add(parse_general_name(value))
         else:
             variables.append(parse_variable(value))
 
-    return ReferenceOptions(tuple(excludes), tuple(variables))
+    return ReferenceOptions(tuple(excludes), tuple(variables), frozenset(general_names))
 
 
 def command_references(arguments: Sequence[str]) -> int:
@@ -3233,7 +3292,7 @@ def command_references(arguments: Sequence[str]) -> int:
     Parameters
     ----------
     arguments
-        The options ``--exclude GLOB`` and ``--variable NAME=GLOB``.
+        The options ``--exclude GLOB``, ``--variable NAME=GLOB`` and ``--general-name NAME``.
 
     Returns
     -------
@@ -3249,7 +3308,9 @@ def command_references(arguments: Sequence[str]) -> int:
     report(
         "point each reference at the new path, or take it out;",
         "a file that names the old path on purpose goes into --exclude,",
-        "and a variable of a folder before a path, as ${MODULE_DIRECTORY}/x.py, into --variable,",
+        "a variable of a folder before a path, as ${MODULE_DIRECTORY}/x.py, into --variable,",
+        "and a general file name, which a text uses for any such file,"
+        " as CLAUDE.local.md, into --general-name,",
         "in the args of the hook in .pre-commit-config.yaml",
     )
 

@@ -88,6 +88,28 @@ def test_names_of_should_leave_out_the_file_name_when_the_path_took_an_extension
 
 
 @pytest.mark.parametrize(
+    ("general_names", "expected"),
+    [
+        (frozenset(), ["docs/CLAUDE.local.md", "CLAUDE.local.md"]),
+        (frozenset({"CLAUDE.local.md"}), ["docs/CLAUDE.local.md"]),
+        (frozenset({"README.md"}), ["docs/CLAUDE.local.md", "CLAUDE.local.md"]),
+    ],
+)
+def test_names_of_should_leave_out_the_file_name_when_it_is_a_general_name(
+    commit_checks: ModuleType, general_names: frozenset[str], expected: list[str]
+) -> None:
+    """Check that a general name counts only as part of the whole path."""
+    # Arrange
+    move = commit_checks.Move("docs/CLAUDE.local.md", None)
+
+    # Act
+    names = commit_checks.names_of(move, set(), has_extension=False, general_names=general_names)
+
+    # Assert
+    assert names == expected
+
+
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("modules/m/scripts/x.py", True),
@@ -321,6 +343,72 @@ def test_parse_variable_should_raise_a_usage_error_when_the_value_is_no_name_and
 
     # Assert
     assert "--variable needs NAME=GLOB" in str(raised.value)
+
+
+def test_names_of_should_give_nothing_when_a_file_at_the_top_has_a_general_name(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that a file at the top whose path is a general name leaves nothing to look for."""
+    # Arrange
+    move = commit_checks.Move("CLAUDE.local.md", None)
+
+    # Act
+    names = commit_checks.names_of(
+        move, set(), has_extension=False, general_names=frozenset({"CLAUDE.local.md"})
+    )
+
+    # Assert
+    assert names == []
+
+
+@pytest.mark.parametrize("argument", ["CLAUDE.local.md", "README", ".gitignore"])
+def test_parse_general_name_should_return_a_file_name_as_it_is(
+    commit_checks: ModuleType, argument: str
+) -> None:
+    """Check that a file name without a folder passes as written."""
+    # Arrange: the value of a --general-name.
+
+    # Act
+    name = commit_checks.parse_general_name(argument)
+
+    # Assert
+    assert name == argument
+
+
+@pytest.mark.parametrize("argument", ["docs/CLAUDE.local.md", "/README.md", "CLAUDE/", ".", ".."])
+def test_parse_general_name_should_raise_a_usage_error_when_the_value_is_no_file_name(
+    commit_checks: ModuleType, argument: str
+) -> None:
+    """Check that a --general-name with a folder ends with usage, since it would match no name."""
+    # Arrange: the value of a --general-name.
+
+    # Act
+    with pytest.raises(commit_checks.UsageError) as raised:
+        commit_checks.parse_general_name(argument)
+
+    # Assert
+    assert "--general-name needs a file name, without a slash" in str(raised.value)
+
+
+def test_parse_reference_options_should_collect_each_general_name(
+    commit_checks: ModuleType,
+) -> None:
+    """Check that each --general-name, in both forms, joins the names of the options."""
+    # Arrange
+    arguments = [
+        "--general-name",
+        "CLAUDE.local.md",
+        "--exclude",
+        "a.md",
+        "--general-name=SKILL.md",
+    ]
+
+    # Act
+    options = commit_checks.parse_reference_options(arguments)
+
+    # Assert
+    assert options.general_names == frozenset({"CLAUDE.local.md", "SKILL.md"})
+    assert options.excludes == ("a.md",)
 
 
 def test_ere_pattern_should_end_without_a_dot_when_no_dot_may_follow(
