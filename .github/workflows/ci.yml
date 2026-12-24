@@ -73,10 +73,13 @@ jobs:
 
       # The action checks the binary that it downloads against the digest
       # that the release publishes, and puts it on PATH for make.
+      # Dependabot moves the action alone:
+      # whoever takes its pull request moves the input version here,
+      # to the same release.
       - name: Install rumdl
-        uses: rvben/rumdl@37b8ddd977f5915c83282dceb78e19ac2b2f4308 # v0.3.9
+        uses: rvben/rumdl@fd5cb6dbca46cf91637c55567dbda6bfcdc20b06 # v0.4.4
         with:
-          version: 0.3.9
+          version: 0.4.4
           install-only: true
 
       - name: make check
