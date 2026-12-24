@@ -2100,9 +2100,12 @@ function a_closed_pipe_ends_the_run_with_141() {
   # Arrange: a pipe whose reader has ended, as head ends.
   local pipe
 
-  # shellcheck disable=SC2312 # The wait below takes the status of true.
+  # The wait makes sure that the reader is gone before the run.
+  # Under load, bash may have dropped the reader from its processes by then:
+  # wait then gives 127 and a line on stderr, and the reader is gone all the same.
+  # shellcheck disable=SC2312 # Nobody needs the status of true.
   exec {pipe}> >(true)
-  wait "$!"
+  wait "$!" 2>/dev/null || true
 
   # Act
   # shellcheck disable=SC2016 # The snippet expands its arguments in a shell of its own.
