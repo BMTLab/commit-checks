@@ -28,6 +28,8 @@ that only the machine of the maintainer has.
 ## Before and after a change
 
 - Run `make check`: it must be green before you start and after you finish.
+  `uv run pytest tests/unit -k NAME` runs the unit tests whose names match NAME,
+  and `bats tests/integration/commit-checks.bats --filter NAME` those of the whole script.
 - A check belongs here only when nothing but a commit can show it:
   the message, or the index against HEAD.
   What holds for the working tree, such as a linter, belongs in `make check`
@@ -41,7 +43,7 @@ that only the machine of the maintainer has.
 
 - The code keeps to Python 3.10 and to the standard library, since a hook runs
   under the `python3` of each machine that commits, and a commit never waits for an install:
-  ruff and mypy check it as 3.10, and `make test-floor` runs the tests there.
+  ruff and mypy check it as 3.10, and `make test-floor` runs the bats tests there.
 - git runs through `run_git` alone, with an argv list and a timeout,
   and its output is read as bytes.
 - A value from the command line ends with `UsageError` before it reaches a function,
