@@ -33,7 +33,7 @@ BATS_FILES := $(wildcard tests/*/*.bats)
 BATS_JOBS := $(if $(shell command -v parallel),--jobs $(shell nproc))
 
 # A hook runs under the python3 that PATH finds on each machine that commits,
-# so test-floor runs the tests again with python3 as the oldest Python they support,
+# so test-floor runs the bats tests again with python3 as the oldest Python the hooks support,
 # which uv brings.
 PYTHON_FLOOR := 3.10
 
@@ -75,7 +75,7 @@ test-unit: ## Run the unit tests of the functions, under pytest and hypothesis
 test-integration: ## Run the script in throwaway repositories, under bats
 	bats $(BATS_JOBS) $(BATS_FILES)
 
-test-floor: ## Run every test with python3 as the oldest Python that the hooks support
+test-floor: ## Run the bats tests with python3 as the oldest Python that the hooks support
 	$(UV) python install --quiet $(PYTHON_FLOOR)
 	floor_directory="$$(mktemp -d)"; \
 	  trap "rm -rf -- $${floor_directory@Q}" EXIT; \
