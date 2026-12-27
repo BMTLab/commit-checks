@@ -2184,5 +2184,3 @@ bats_test_function --description 'a reader of stderr that stops early ends the r
 }
 
 # endregion Error model
-
-### End

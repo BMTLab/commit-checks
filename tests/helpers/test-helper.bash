@@ -207,5 +207,3 @@ function repeat_character() {
 }
 
 # endregion Messages
-
-### End
