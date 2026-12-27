@@ -48,7 +48,7 @@ function read_exit_codes() {
   fi
 
   while IFS=' ' read -r name value; do
-    if [[ ! "${value}" =~ ^[0-9]+$ ]]; then
+    if [[ ! "${value}" =~ ^[[:digit:]]+$ ]]; then
       printf 'test-helper: the exit code %s is no number: %s\n' "${name}" "${value}" >&2
 
       return 1
